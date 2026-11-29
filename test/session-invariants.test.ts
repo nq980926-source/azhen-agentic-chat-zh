@@ -1,18 +1,18 @@
-import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  buildSessionContext,
-  getLastLeafId,
-  parseSessionEntries,
-  type MessageSessionEntry,
-  type SessionEntry,
-} from "../src/session/jsonl";
-import { emptyUsage } from "../src/agent/usage";
+import { describe,expect,it } from "vitest";
+import { replayTextTurn,replayToolCallTurn } from "../src/agent/replay-stream";
 import { sumSessionUsage } from "../src/agent/session-usage";
-import { ObsidianSessionManager, type SessionDefaults } from "../src/session/session-manager";
-import { replayTextTurn, replayToolCallTurn } from "../src/agent/replay-stream";
-import { MemoryAdapter } from "./helpers/memory-adapter";
+import { emptyUsage } from "../src/agent/usage";
+import {
+buildSessionContext,
+getLastLeafId,
+parseSessionEntries,
+type MessageSessionEntry,
+type SessionEntry,
+} from "../src/session/jsonl";
+import { ObsidianSessionManager,type SessionDefaults } from "../src/session/session-manager";
 import { runAgentReplay } from "./helpers/agent-replay";
+import { MemoryAdapter } from "./helpers/memory-adapter";
 
 const DEFAULTS: SessionDefaults = { provider: "openrouter", modelId: "x/y", thinkingLevel: "off" };
 
@@ -249,7 +249,7 @@ describe("session/event-log invariants", () => {
     const entries = assertSessionFile(replay.adapter.files.get(sessionPath) ?? "", [
       "Create note.md",
       "",
-      /Plan mode is read-only/,
+      /Tool write not found/,
       "I could not write in plan mode.",
     ]);
     const messages = entries.filter((entry): entry is MessageSessionEntry => entry.type === "message");

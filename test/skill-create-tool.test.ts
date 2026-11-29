@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
+import { describe,expect,it } from "vitest";
+import { buildAgentParentTools,EMPTY_AGENT_RUNTIME_RESOURCES } from "../src/agent/runtime-resources";
 import { DEFAULT_SETTINGS } from "../src/settings";
-import { buildAgentParentTools, EMPTY_AGENT_RUNTIME_RESOURCES } from "../src/agent/runtime-resources";
-import { createCreateSkillTool, type SkillScaffolder } from "../src/tools/skill-tools";
-import { ReadMemo } from "../src/vault/read-memo";
+import { createCreateSkillTool,type SkillScaffolder } from "../src/tools/skill-tools";
 import type { WebFetcher } from "../src/tools/web-fetch";
+import { ReadMemo } from "../src/vault/read-memo";
 
 const noopFetcher: WebFetcher = async () => ({ status: 200, text: "", headers: {} });
 
@@ -101,6 +101,6 @@ describe("create_skill tool", () => {
       skills: 1,
     }));
     const withTool = buildAgentParentTools({ ...base, skillScaffolder: scaffolder }).tools.map((tool) => tool.name);
-    expect(withTool).toContain("create_skill");
+    expect(withTool).not.toContain("create_skill");
   });
 });

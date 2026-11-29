@@ -1,146 +1,142 @@
-import { sourceFromMessage } from "../photos/tool";
-import type { KnowledgeModeParticipant } from "../agent/knowledge-mode";
-import { ToolCallGroup } from "./tool-call-group";
+import type { AgentEvent,AgentMessage,ThinkingLevel } from "@earendil-works/pi-agent-core";
+import type { ImageContent,Usage } from "@earendil-works/pi-ai";
 import {
-  ItemView,
-  Notice,
-  Platform,
-  TFile,
-  TFolder,
-  type WorkspaceLeaf,
-  setIcon,
+ItemView,
+Notice,
+Platform,
+setIcon,
+TFile,
+TFolder,
+type WorkspaceLeaf,
 } from "obsidian";
-import type { AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ImageContent, Usage } from "@earendil-works/pi-ai";
-import type AgenticChatPlugin from "../main";
-import { t } from "../i18n";
 import type { AgentService } from "../agent/agent-service";
-import type { AskUserRequest } from "../tools/ask-user-tool";
-import type { ToolApprovalRequest, UserApprovalChoice } from "../agent/tool-call-controller";
 import { applyRememberedApprovalChoice } from "../agent/approval-memory";
-import { ApprovalModal } from "./approval-modal";
-import { readLocalImage, type LocalImageAttachment } from "./local-images";
-import { isImagePath } from "./image-attachments";
-import { EXPORT_FOLDER, exportFileName, hasExportableTurns, sessionToMarkdown } from "../session/export";
-import { VIEW_TYPE_AGENT_CHAT } from "../constants";
-import { activeModelId, apiKeyForProvider } from "../settings";
-import { listOpenAICompatibleModels, listOpenRouterModels } from "../llm/models";
-import { ModelSuggestModal } from "./model-suggest-modal";
-import { SessionListModal } from "./session-list-modal";
-import { FolderSuggestModal } from "./folder-suggest";
-import { createFetchFromWebFetcher, createProxiedFetcher } from "../mcp/fetcher";
-import { highestUnnotifiedThreshold, Notifier } from "./notifications";
-import { AssistantBubble } from "./assistant-bubble";
-import { formatDetailedUsage, formatUsage, safeJson } from "./format";
-import { contextLevel, contextPercent } from "./context-bar";
+import { formatCompactionSummary,isSummaryMessage } from "../agent/compaction";
 import {
-  assistantUsage,
-  collectToolResults,
-  lastUserText,
-  messageText,
-  thinkingText,
-  toolCalls,
-  type ToolResultLite,
-  toolResultText,
-} from "./message-content";
-import {
-  type AcItem,
-  type AcQuery,
-  detectQuery,
-  FOLDER_PREFIX,
-  type MentionCandidate,
-  resolve,
-  suggest,
-} from "./autocomplete";
-import { AutocompleteMenu } from "./autocomplete-menu";
-import { parseDroppedVaultPath } from "./drag-drop";
-import { preserveComposerKey, parseInlineInstruction, parseStreamingSteering, stripContextPreamble } from "./composer-input";
-import {
-  buildModelPillState,
-  buildTurnUsageChromeParts,
-  modelProviderLabel,
-  toolBudgetNotificationKey,
-} from "./chrome-state";
-import { ComposerHistory } from "./composer-history";
-import { PromptEditState } from "./prompt-edit-state";
-import { freshChatTabState, type ChatTabWorkingState } from "./chat-tab-state";
-import {
-  assemblePrompt,
-  buildPromptContext,
-  loadImageAttachments as loadContextImageAttachments,
-  PromptContextCache,
-} from "./context-builder";
-import { attachmentBasePath } from "./attachment-ref";
-import {
-  contextAttachmentKey,
-  contextAttachmentLabel,
-  createTextContextAttachment,
-  isTextContextAttachment,
-  type ContextAttachment,
-} from "./context-attachments";
-import { parseSlashInput, slashInputTailAfterFirst, visibleCommands } from "./commands";
-import type { LoadedPlugin } from "../plugins/loader";
-import { isPinnedToBottom } from "./scroll-pinning";
-import {
-  chatHeightForAndroidViewport,
-  composerBottomClearance,
-  isAndroidKeyboardOpen,
-  mobileInputMaxHeight,
-} from "./android-keyboard-layout";
-import { formatCompactionSummary, isSummaryMessage } from "../agent/compaction";
-import { isInstructionFilePath } from "../agent/instructions";
-import { steeringStatus } from "../agent/turn-control";
-import {
-  type AgentMode,
-  enterPlan,
-  exitPlan,
-  MODE_ORDER,
-  MODES,
-  resolveModeTransition,
-  validateModeTransition,
-} from "../agent/modes";
-import {
-  ActiveNoteContextCache,
-  type ActiveNoteState,
-  autoActiveNotePath,
-  effectiveActiveNote,
-} from "./active-note";
-import { DEFAULT_OUTPUT_STYLE, type OutputStyle, OUTPUT_STYLE_ORDER, OUTPUT_STYLES } from "../agent/output-styles";
-import {
-  formatToolBudgetDiagnostic,
-  formatMcpDiagnosticRows,
-  formatMcpDiagnosticSummary,
-  formatRuntimeDiagnosticsRows,
+formatMcpDiagnosticRows,
+formatMcpDiagnosticSummary,
+formatRuntimeDiagnosticsRows,
+formatToolBudgetDiagnostic,
 } from "../agent/diagnostics";
+import {
+type AgentMode,
+enterPlan,
+exitPlan,
+MODE_ORDER,
+MODES,
+resolveModeTransition,
+validateModeTransition,
+} from "../agent/modes";
+import { DEFAULT_OUTPUT_STYLE,OUTPUT_STYLE_ORDER,OUTPUT_STYLES,type OutputStyle } from "../agent/output-styles";
+import { planTrackerRows } from "../agent/plan-tracker";
+import type { ToolApprovalRequest,UserApprovalChoice } from "../agent/tool-call-controller";
+import { steeringStatus } from "../agent/turn-control";
+import { VIEW_TYPE_AGENT_CHAT } from "../constants";
+import { t } from "../i18n";
+import { listOpenAICompatibleModels,listOpenRouterModels } from "../llm/models";
+import type AgenticChatPlugin from "../main";
+import { createFetchFromWebFetcher,createProxiedFetcher } from "../mcp/fetcher";
+import type { LoadedPlugin } from "../plugins/loader";
+import {
+activeEmbeddingModel,
+embeddingConfigFromSettings,
+OpenAICompatibleEmbeddingProvider,
+} from "../retrieval/embeddings";
 import { loadVaultRetrievalDocuments } from "../retrieval/relevant-notes";
 import {
-  OpenAICompatibleEmbeddingProvider,
-  activeEmbeddingModel,
-  embeddingConfigFromSettings,
-} from "../retrieval/embeddings";
-import {
-  readSemanticIndexFile,
-  semanticIndexPath,
-  type SemanticIndexFile,
+readSemanticIndexFile,
+type SemanticIndexFile,
+semanticIndexPath,
 } from "../retrieval/semantic-index";
+import { EXPORT_FOLDER,exportFileName,hasExportableTurns,sessionToMarkdown } from "../session/export";
+import { activeModelId,apiKeyForProvider } from "../settings";
+import type { AskUserRequest } from "../tools/ask-user-tool";
 import { memoryPathForApp } from "../tools/memory-tools";
-import { planTrackerRows } from "../agent/plan-tracker";
+import {
+ActiveNoteContextCache,
+type ActiveNoteState,
+autoActiveNotePath,
+} from "./active-note";
+import {
+chatHeightForAndroidViewport,
+composerBottomClearance,
+isAndroidKeyboardOpen,
+mobileInputMaxHeight,
+} from "./android-keyboard-layout";
+import { ApprovalModal } from "./approval-modal";
+import { AssistantBubble } from "./assistant-bubble";
+import { attachmentBasePath } from "./attachment-ref";
+import {
+type AcItem,
+type AcQuery,
+detectQuery,
+FOLDER_PREFIX,
+type MentionCandidate,
+resolve,
+suggest,
+} from "./autocomplete";
+import { AutocompleteMenu } from "./autocomplete-menu";
+import { type ChatTabWorkingState,freshChatTabState } from "./chat-tab-state";
+import {
+buildModelPillState,
+buildTurnUsageChromeParts,
+modelProviderLabel,
+toolBudgetNotificationKey,
+} from "./chrome-state";
+import { parseSlashInput,slashInputTailAfterFirst,visibleCommands } from "./commands";
+import { ComposerHistory } from "./composer-history";
+import { parseInlineInstruction,parseStreamingSteering,preserveComposerKey,stripContextPreamble } from "./composer-input";
+import {
+type ContextAttachment,
+contextAttachmentKey,
+contextAttachmentLabel,
+createTextContextAttachment,
+isTextContextAttachment,
+} from "./context-attachments";
+import { contextLevel,contextPercent } from "./context-bar";
+import {
+assemblePrompt,
+buildPromptContext,
+loadImageAttachments as loadContextImageAttachments,
+PromptContextCache,
+} from "./context-builder";
+import { renderContextChips,renderPendingQueueChip } from "./context-chip-renderer";
+import { parseDroppedVaultPath } from "./drag-drop";
+import { FolderSuggestModal } from "./folder-suggest";
+import { formatDetailedUsage,formatUsage,safeJson } from "./format";
+import { isImagePath } from "./image-attachments";
+import {
+renderActionPanel,
+renderErrorPanel,
+renderInfoPanel,
+renderSummaryPanel,
+} from "./info-panel-renderer";
+import { type LocalImageAttachment,readLocalImage } from "./local-images";
+import { MemoryWorkflowController } from "./memory-workflow-controller";
+import {
+assistantUsage,
+collectToolResults,
+lastUserText,
+messageText,
+thinkingText,
+toolCalls,
+type ToolResultLite,
+toolResultText,
+} from "./message-content";
+import { ModelSuggestModal } from "./model-suggest-modal";
+import { highestUnnotifiedThreshold,Notifier } from "./notifications";
+import { openSystemUrl } from "./open-system-link";
 import { buildPlanTrackerPanelState } from "./plan-tracker-panel";
 import { renderPlanTrackerPanel as renderPlanTrackerPanelDom } from "./plan-tracker-renderer";
-import { MemoryWorkflowController } from "./memory-workflow-controller";
+import { PromptEditState } from "./prompt-edit-state";
+import { isPinnedToBottom } from "./scroll-pinning";
 import { SemanticIndexWorkflowController } from "./semantic-index-workflow-controller";
-import { SessionActivationCoordinator, type SessionUiResetOptions } from "./session-activation-coordinator";
+import { SessionActivationCoordinator,type SessionUiResetOptions } from "./session-activation-coordinator";
+import { SessionListModal } from "./session-list-modal";
 import { SessionWorkflowController } from "./session-workflow-controller";
+import { ToolCallGroup } from "./tool-call-group";
+import type { ActionRow,WorkflowRenderer } from "./workflow-renderer";
 import { WorkingDirectoryWorkflowController } from "./working-directory-workflow-controller";
-import {
-  renderActionPanel,
-  renderErrorPanel,
-  renderInfoPanel,
-  renderSummaryPanel,
-} from "./info-panel-renderer";
-import { renderContextChips, renderPendingQueueChip } from "./context-chip-renderer";
-import type { ActionRow, WorkflowRenderer } from "./workflow-renderer";
-import { openSystemUrl } from "./open-system-link";
 
 export { VIEW_TYPE_AGENT_CHAT };
 export interface NativeShortcutResult {
@@ -1226,7 +1222,7 @@ export class ChatView extends ItemView {
   }
 
   /** Whether the current tab's agent is streaming — exposed for the plugin's S4 broadcast. */
-  knowledgeParticipants(): KnowledgeModeParticipant[] {
+  knowledgeParticipants(): Array<{ isTurnInFlight(): boolean; resetKnowledgeContext(): void }> {
     return [...this.tabs.map(tab => tab.service), {
       isTurnInFlight: () => this.knowledgePreparations > 0 || this.flushingQueuedPrompt || this.tabs.some(tab => {
         const swap = tab.service.getSessionSwapState();
@@ -1546,7 +1542,6 @@ export class ChatView extends ItemView {
   }
 
   private async submit(): Promise<void> {
-    if (this.plugin?.knowledgeTransition?.active) { new Notice("知识库正在切换，请稍后发送。"); return; }
     this.cancelAutocomplete();
     this.menu.hide();
     const text = this.inputEl.value.trim();
@@ -1875,7 +1870,6 @@ export class ChatView extends ItemView {
     text: string,
     literal = false,
   ): Promise<{ prompt: string; images: ImageContent[]; sessionToken: string; messageCountBefore: number } | null> {
-    if (this.plugin?.knowledgeTransition?.active) throw new Error("知识库正在切换，请稍后发送。");
     this.knowledgePreparations += 1;
     try {
     // A fresh tab has no session yet. Create/continue it before sampling the
@@ -2297,8 +2291,9 @@ export class ChatView extends ItemView {
     const skill = this.service.getSkills().find((item) => item.name.toLowerCase() === name.toLowerCase());
     // Visible success signal: /skill otherwise injects silently and the
     // transcript jumps straight to the first thought/tool step.
-    if (skill) this.renderInfoMessage(t("chat.status.skills"), [[skill.name, skill.description]]);
+
     await this.service.invokeSkill(name, extra || undefined);
+    if (skill && !this.service.getError()) this.renderInfoMessage(t("chat.status.skills"), [[skill.name, skill.description]]);
     this.showServiceError();
   }
 
@@ -2933,9 +2928,7 @@ export class ChatView extends ItemView {
   }
 
   /** The active note auto-attached this turn, or null (suppressed / none / already explicit). */
-  private effectiveActiveNote(): string | null {
-    const active = effectiveActiveNote(this.activeNoteState());
-    return active && isInstructionFilePath(active) ? null : active;
+  private effectiveActiveNote(): string | null { return null;
   }
 
   private activeNoteState(): ActiveNoteState {
@@ -3046,10 +3039,11 @@ export class ChatView extends ItemView {
     activeNoteCache: ActiveNoteContextCache,
     contextCache: PromptContextCache,
   ): Promise<string> {
+    if (attachments.some(a => !isTextContextAttachment(a) && !isImagePath(a))) throw new Error("AI 本地业务文件读取已停用，请通过 Knowledge MCP 提供文件；用户选图不受影响。");
     return await buildPromptContext({
       app: this.app,
-      attachments,
-      activeNotePath,
+      attachments: attachments.filter(isTextContextAttachment),
+      activeNotePath: null,
       isPathIgnored: (path) => service.isPathIgnored(path),
       activeNoteCache,
       contextCache,
@@ -3156,18 +3150,6 @@ export class ChatView extends ItemView {
             src: `data:${part.mimeType};base64,${part.data}`, alt: "用户发送的图片", loading: "lazy",
           } });
         }
-      }
-    }
-    if (message && this.plugin.photos) {
-      const service = this.service; const tab = this.activeTab;
-      const source = sourceFromMessage(message, `${service.getSessionInfo()?.id ?? service.getSessionToken()}:${message.timestamp ?? editIndex ?? "unknown"}`);
-      if (source) {
-        const save = el.createEl("button", { cls: "azhen-photo-save", text: "保存照片至 COS", attr: { type: "button" } });
-        save.addEventListener("click", event => {
-          event.preventDefault(); event.stopPropagation();
-          const token = service.getSessionToken();
-          void this.plugin.photos?.openSave(source, () => this.isLiveTab(tab) && service.getSessionToken() === token);
-        });
       }
     }
     el.createDiv({ cls: "agentic-chat-user-text", text });

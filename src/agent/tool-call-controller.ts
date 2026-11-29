@@ -1,32 +1,28 @@
-import { knowledgeToolBlocked, knowledgeFetchBlocked } from "./knowledge-mode";
-import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { App } from "obsidian";
+import { isMcpToolName,mcpServerIdFromToolName } from "../mcp/tools";
 import type { AgenticChatSettings } from "../settings";
-import type { ApprovalAuditInput, CheckpointAuditInput } from "./action-audit-log";
 import {
-  createFileCheckpointFromUndo,
-  restoreFileCheckpoint,
-  type FileCheckpoint,
-} from "./file-checkpoints";
-import { type ApprovalPolicy, getPerToolApproval } from "./approval";
-import {
-  AZHEN_BUSINESS_SKILLS_PACKAGE,
-} from "./azhen-knowledge-policy";
-import { isMcpToolName, mcpServerIdFromToolName } from "../mcp/tools";
-import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import {
-  persistedSnapshot,
-  SUBAGENT_TOOL_NAME,
-  normalizeTasks,
-  type SubagentChildStatus,
-  type SubagentRegistry,
+SUBAGENT_TOOL_NAME,
+normalizeTasks,
+persistedSnapshot,
+type SubagentChildStatus,
+type SubagentRegistry,
 } from "../tools/subagent-tool";
+import { MUTATING_TOOLS } from "../tools/tool-contracts";
+import type { ApprovalAuditInput,CheckpointAuditInput } from "./action-audit-log";
+import { getPerToolApproval,type ApprovalPolicy } from "./approval";
+import { KNOWLEDGE_READ_TOOLS,allowsBusinessTool,isKnowledgeRead,isKnowledgeTool } from "./cloud-boundary";
+import {
+createFileCheckpointFromUndo,
+restoreFileCheckpoint,
+type FileCheckpoint,
+} from "./file-checkpoints";
+import { resolveModePolicy } from "./modes";
 import type { AgentRole } from "./subagents";
 import { findAgentRole } from "./subagents";
-import { resolveModePolicy } from "./modes";
-import { isInsideWorkingDirs, resolveWorkingDirPolicy, toolTargetPaths } from "./working-dir";
-import { UNDOABLE_TOOLS, captureUndo } from "./undo";
-import { normalizeFolderPath } from "../vault/path";
+import { UNDOABLE_TOOLS,captureUndo } from "./undo";
+import { resolveWorkingDirPolicy,toolTargetPaths } from "./working-dir";
 
 /** A pending tool call the user must approve. */
 export interface ToolApprovalRequest {
@@ -241,25 +237,8 @@ export class AgentToolCallController {
     signal?: AbortSignal,
   ): Promise<ToolGateDecision> {
     const settings = this.getSettings();
-    const fetchTarget = (args as { url?: unknown })?.url;
-    if (knowledgeToolBlocked(settings, toolName) || (toolName === "fetch_url" && (typeof fetchTarget !== "string" || knowledgeFetchBlocked(settings, fetchTarget)))) {
-      const reason = "本地知识库模式禁止云端知识库文件操作及间接读取。";
-      await this.auditApproval({ decision: "denied", toolCallId, toolName, args, reason });
-      return { block: true, reason };
-    }
-    const knowledgeBoundaryReason = this.localKnowledgeMutationBoundaryReason(settings, toolName, args);
-    if (knowledgeBoundaryReason) {
-      await this.auditApproval({
-        decision: "denied",
-        toolCallId,
-        toolName,
-        label: this.labelForTool(toolName),
-        args,
-        reason: knowledgeBoundaryReason,
-      });
-      return { block: true, reason: knowledgeBoundaryReason };
-    }
-    const modeDecision = resolveModePolicy(settings.mode, settings.approval, toolName);
+    if (!allowsBusinessTool(settings, toolName)) return { block: true, reason: "AI 本地业务文件管理已停用，请使用 Knowledge MCP。" };
+    const modeDecision = resolveModePolicy(settings.mode === "plan" && isKnowledgeRead(settings, toolName) ? "safe" : settings.mode, settings.approval, toolName);
     if (modeDecision.policy === "deny" && modeDecision.reason) {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label: this.labelForTool(toolName), args, reason: modeDecision.reason });
       return { block: true, reason: modeDecision.reason };
@@ -293,7 +272,7 @@ export class AgentToolCallController {
     // auto-approve: bulk destruction needs a plain per-path confirmation.
     // An explicit per-tool "allow" for delete still counts as standing
     // consent; anything else (YOLO blanket allow included) routes to ask.
-    const explicitLocalConsent = settings.knowledgeMode === "local" && (toolName === "delete" || toolName === "rename" || (toolName === "write" && (args as { overwrite?: boolean })?.overwrite === true));
+    const explicitLocalConsent = false;
     const effectivePolicy =
       explicitLocalConsent && policy !== "deny" ? "ask" : isRecursiveDeleteArgs(args) && policy === "allow" && getPerToolApproval(settings.approval, toolName) !== "allow"
         ? "ask"
@@ -323,25 +302,6 @@ export class AgentToolCallController {
    * they retain approval, expected-hash checks, backups and operation receipts.
    * This is a hard boundary, not a mode or approval-policy refinement.
    */
-  private localKnowledgeMutationBoundaryReason(
-    settings: AgenticChatSettings,
-    toolName: string,
-    args: unknown,
-  ): string | undefined {
-    if (settings.knowledgeMode !== "cloud" || !MUTATING_TOOLS.has(toolName)) return undefined;
-    const allowedRoot = normalizeFolderPath(
-      `${settings.plugins.folder}/${AZHEN_BUSINESS_SKILLS_PACKAGE}`,
-    );
-    const targets = toolTargetPaths(args);
-    if (targets.length > 0 && targets.every((target) => isInsideWorkingDirs(target, [allowedRoot]))) {
-      return undefined;
-    }
-    return (
-      `Local Vault mutations are restricted to ${allowedRoot} for business Skills maintenance. ` +
-      "Knowledge-base content must be changed through Knowledge MCP."
-    );
-  }
-
   private async gateMcpToolCall(
     settings: AgenticChatSettings,
     toolCallId: string,
@@ -353,7 +313,7 @@ export class AgentToolCallController {
     // and the same working-dir refinement for vault-path args. Previously this bypassed both,
     // allowing MCP to escape the safety boundary. Working-dir refinement is only applied
     // when args actually target vault paths (path/newPath) — pathless MCP calls don't span the vault.
-    const modeCheck = resolveModePolicy(settings.mode, settings.approval, toolName);
+    const modeCheck = resolveModePolicy(settings.mode === "plan" && isKnowledgeRead(settings, toolName) ? "safe" : settings.mode, settings.approval, toolName);
     if (modeCheck.policy === "deny" && modeCheck.reason) {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label: this.labelForTool(toolName), args, reason: modeCheck.reason });
       return { block: true, reason: modeCheck.reason };
@@ -369,6 +329,12 @@ export class AgentToolCallController {
     const scoped = settings.mode === "safe" && hasVaultTargets;
     const policy = scoped ? resolveWorkingDirPolicy(settings.approval.workingDirs, args, basePolicy) : basePolicy;
     const label = this.labelForTool(toolName);
+    const knowledge = isKnowledgeTool(settings, toolName);
+    const remote = toolName.split("__").slice(2).join("__");
+    if (knowledge && !KNOWLEDGE_READ_TOOLS.has(remote) && policy !== "deny") {
+      const choice = await this.confirmWithAudit({ toolName, label: "明确授权本次云端文件变更（可能包含 Skill、批量变更或目录移动；仅在你要求此变更时允许）", args, allowRemember: false }, toolCallId, "未获得本次云端变更的明确授权。", signal);
+      return this.decisionForChoice(choice, "未获得本次云端变更的明确授权。");
+    }
     if (policy === "allow") {
       await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args });
       return undefined;

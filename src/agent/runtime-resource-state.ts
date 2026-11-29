@@ -1,36 +1,37 @@
-import { readPresentationCapabilities, presentationOverlay } from "./presentation-capabilities";
-import type { App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { Skill } from "../skills/skill-prompt";
-import type { AgenticChatSettings } from "../settings";
-import type { WebFetcher } from "../tools/web-fetch";
-import type { AskUserHandler } from "../tools/ask-user-tool";
-import type { SkillScaffolder } from "../tools/skill-tools";
-import type { ReadMemo } from "../vault/read-memo";
+import type { App } from "obsidian";
+import { Notice } from "obsidian";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
+import {
+AzhenMemoryClient,
+AzhenMemoryRuntime,
+type AzhenMemoryTurnContext,
+} from "../integrations/azhen-memory";
+import type { AgenticChatSettings } from "../settings";
+import { SkillLoadRegistry } from "../skills/skill-load-state";
+import type { Skill } from "../skills/skill-prompt";
+import type { AskUserHandler } from "../tools/ask-user-tool";
+import {
+createAzhenFinanceTools,
+type AzhenFinanceTurnContext,
+} from "../tools/azhen-finance-tools";
+import type { SkillScaffolder } from "../tools/skill-tools";
+import type { WebFetcher } from "../tools/web-fetch";
+import type { ReadMemo } from "../vault/read-memo";
+import { presentationOverlay,readPresentationCapabilities } from "./presentation-capabilities";
+import {
+buildAgentParentTools,
+composeCurrentAgentSystemPrompt,
+EMPTY_AGENT_RUNTIME_RESOURCES,
+loadAgentRuntimeResources,
+type AgentRuntimeResources,
+} from "./runtime-resources";
 import type { AgentRole } from "./subagents";
 import {
-  EMPTY_AGENT_RUNTIME_RESOURCES,
-  buildAgentParentTools,
-  composeCurrentAgentSystemPrompt,
-  loadAgentRuntimeResources,
-  type AgentRuntimeResources,
-} from "./runtime-resources";
-import { SkillLoadRegistry } from "../skills/skill-load-state";
-import {
-  AzhenMemoryClient,
-  AzhenMemoryRuntime,
-  type AzhenMemoryTurnContext,
-} from "../integrations/azhen-memory";
-import {
-  createAzhenFinanceTools,
-  type AzhenFinanceTurnContext,
-} from "../tools/azhen-finance-tools";
-import {
-  createToolBudgetState,
-  DEFAULT_TOOL_BUDGET_SETTINGS,
-  resetToolBudgetState,
-  type ToolBudgetSnapshot,
+createToolBudgetState,
+DEFAULT_TOOL_BUDGET_SETTINGS,
+resetToolBudgetState,
+type ToolBudgetSnapshot,
 } from "./tool-budget";
 
 export interface BuildParentToolsOptions {
@@ -39,7 +40,6 @@ export interface BuildParentToolsOptions {
 
 export interface AgentRuntimeResourceStateOptions {
   app: App;
-  photoTools?: () => AgentTool[];
   getSettings: () => AgenticChatSettings;
   readMemo: ReadMemo;
   webFetch: WebFetcher;
@@ -133,6 +133,7 @@ export class AgentRuntimeResourceState {
       this.options.saveSettings,
       this.options.artifactStore,
     );
+    if (this.resources.skillError) new Notice(this.resources.skillError, 10000);
     // Prune any loaded skill that disappeared (plugin disabled/removed)
     this.skillLoads.prune(new Set(this.resources.skills.map((s) => s.name)));
     this.reloadedAt = new Date().toISOString();
@@ -164,7 +165,6 @@ export class AgentRuntimeResourceState {
       settings,
       getSettings: this.options.getSettings,
       resources: this.resources,
-      photoTools: this.options.photoTools?.(),
       readMemo: this.options.readMemo,
       webFetch: this.options.webFetch,
       artifactStore: this.options.artifactStore,

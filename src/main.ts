@@ -1,54 +1,51 @@
-import { PhotoRuntime } from "./photos/runtime";
-import { KnowledgeModeTransition, type KnowledgeMode } from "./agent/knowledge-mode";
-import {PROGRESS_LANGUAGE, renderProgressBlock} from "./ui/progress-block";
 import {
-  Plugin,
-  Notice,
-  Platform,
-  TFile,
-  TFolder,
-  WorkspaceLeaf,
-  type Editor,
-  type MarkdownFileInfo,
-  type MarkdownView,
-  type Menu,
-  type TAbstractFile,
+Notice,
+Platform,
+Plugin,
+TFile,
+TFolder,
+WorkspaceLeaf,
+type Editor,
+type MarkdownFileInfo,
+type MarkdownView,
+type Menu,
+type TAbstractFile,
 } from "obsidian";
-import { t } from "./i18n";
-import { VIEW_TYPE_AGENT_CHAT } from "./constants";
-import {
-  AgenticChatSettingTab,
-  type AgenticChatSettings,
-  DEFAULT_SETTINGS,
-  mergeSettings,
-} from "./settings";
-import { AgentService, type ToolApprovalRequest } from "./agent/agent-service";
-import type { UserApprovalChoice } from "./agent/tool-call-controller";
-import type { AskUserHandler } from "./tools/ask-user-tool";
+import { AgentService,type ToolApprovalRequest } from "./agent/agent-service";
+import { applyRememberedApprovalChoice } from "./agent/approval-memory";
 import { createWindowE2EStreamFn } from "./agent/e2e-stream";
+import { resolveModeTransition,validateModeTransition,type AgentMode } from "./agent/modes";
+import type { UserApprovalChoice } from "./agent/tool-call-controller";
 import { ToolArtifactStore } from "./artifacts/tool-artifact-store";
-import {
-  MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION,
-  McpOAuthObsidianCallbackBridge,
-  type McpOAuthCallbackReceiver,
-} from "./mcp/oauth";
-import { ObsidianSessionManager } from "./session/session-manager";
+import { VIEW_TYPE_AGENT_CHAT } from "./constants";
+import { t } from "./i18n";
 import { initPricingCache } from "./llm/pricing-cache";
+import {
+MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION,
+McpOAuthObsidianCallbackBridge,
+type McpOAuthCallbackReceiver,
+} from "./mcp/oauth";
+import { PluginService } from "./plugins/service";
+import { setSemanticLeaseNamespace } from "./retrieval/semantic-index";
+import { ObsidianSecretStore,hydrateSettingsSecrets,settingsForStorage } from "./secrets/secret-store";
+import { ObsidianSessionManager } from "./session/session-manager";
+import {
+AgenticChatSettingTab,
+DEFAULT_SETTINGS,
+mergeSettings,
+type AgenticChatSettings,
+} from "./settings";
+import type { AskUserHandler } from "./tools/ask-user-tool";
 import { ApprovalModal } from "./ui/approval-modal";
-import { ChatView, type NativeShortcutResult } from "./ui/chat-view";
+import { ChatView,type NativeShortcutResult } from "./ui/chat-view";
+import { PROGRESS_LANGUAGE,renderProgressBlock } from "./ui/progress-block";
 import { buildQuickAskTarget } from "./ui/quick-ask";
 import { QuickAskModal } from "./ui/quick-ask-modal";
-import { ObsidianSecretStore, hydrateSettingsSecrets, settingsForStorage } from "./secrets/secret-store";
-import { applyRememberedApprovalChoice } from "./agent/approval-memory";
-import { PluginService } from "./plugins/service";
-import { type AgentMode, resolveModeTransition, validateModeTransition } from "./agent/modes";
-import { setSemanticLeaseNamespace } from "./retrieval/semantic-index";
 
 declare const __AGENTIC_CHAT_ENABLE_E2E_STREAM__: boolean;
 
 export default class AgenticChatPlugin extends Plugin {
   readonly shortcutApiVersion = 1;
-  photos?: PhotoRuntime;
   private shortcutBusy = false;
   private shortcutDisposed = false;
   private readonly shortcutRequests = new Map<string, Promise<NativeShortcutResult>>();
@@ -68,7 +65,6 @@ export default class AgenticChatPlugin extends Plugin {
     this.register(() => { this.shortcutDisposed=true; this.shortcutRequests.clear(); });
     this.secretStore = new ObsidianSecretStore(this.app);
     await this.loadSettings();
-    try { this.photos = new PhotoRuntime(this); } catch { new Notice("照片功能暂不可用，普通聊天不受影响。"); }
     this.registerMarkdownCodeBlockProcessor(PROGRESS_LANGUAGE, renderProgressBlock);
     // Scope the cross-window lease to this vault. Desktop uses the absolute
     // base path, which is identical in every window and avoids a first-load id
@@ -92,24 +88,6 @@ export default class AgenticChatPlugin extends Plugin {
       console.warn("Agentic chat: could not sweep interrupted plugin imports", error);
     }
     initPricingCache(this.app, this);
-
-    // Materialize the plugin's own skills and the user's empty skill collection
-    // as editable Agent Plugins packages on first load (only when absent; never
-    // overwrites edits). Sequential: both share the parent plugins folder, and
-    // parallel ensures could race on its creation. Fire-and-forget: failures
-    // must not block plugin startup.
-    void (async () => {
-      try {
-        await this.pluginService.ensureBuiltinsMaterialized();
-      } catch (error: unknown) {
-        console.warn("Agentic chat: could not materialize built-in agent plugins", error);
-      }
-      try {
-        await this.pluginService.ensureMySkillsMaterialized();
-      } catch (error: unknown) {
-        console.warn("Agentic chat: could not materialize the user skill collection", error);
-      }
-    })();
 
     this.registerView(VIEW_TYPE_AGENT_CHAT, (leaf) => new ChatView(leaf, this));
     if (Platform.isMobile) {
@@ -168,7 +146,6 @@ export default class AgenticChatPlugin extends Plugin {
     const sessionManager = ObsidianSessionManager.forPlugin(this.app, this);
     return new AgentService({
       app: this.app,
-      photoSave: (source, signal, valid) => { if (!this.photos) throw new Error("照片功能不可用"); return this.photos.save(source, signal, valid); },
       getSettings: () => this.settings,
       sessionManager,
       confirmToolCall: options.confirmToolCall ?? ((request, signal) => this.confirmToolCall(request, signal)),
@@ -176,8 +153,6 @@ export default class AgenticChatPlugin extends Plugin {
       streamFn: createWindowE2EStreamFn({ enabled: __AGENTIC_CHAT_ENABLE_E2E_STREAM__ }),
       loopGuardDisabled: __AGENTIC_CHAT_ENABLE_E2E_STREAM__,
       saveSettings: () => this.saveSettings(),
-      knowledgeTransitionActive: () => this.knowledgeTransition.active,
-      skillScaffolder: this.pluginService,
       artifactStore: ToolArtifactStore.forPlugin(this.app, this, {
         referencedArtifactIds: () => sessionManager.listReferencedArtifactIds(),
       }),
@@ -326,58 +301,15 @@ export default class AgenticChatPlugin extends Plugin {
     return leaf;
   }
 
-  readonly knowledgeTransition = new KnowledgeModeTransition();
-
-  async requestKnowledgeModeChange(next: KnowledgeMode): Promise<boolean> {
-    if (this.photos?.active) { new Notice("照片任务正在批准或执行，请先完成或取消。"); return false; }
-    const participants = this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENT_CHAT)
-      .flatMap(leaf => leaf.view instanceof ChatView ? leaf.view.knowledgeParticipants() : []);
-    try {
-      const changed = await this.knowledgeTransition.change(this.settings, next, participants, () => this.saveSettings());
-      if (changed) new Notice(`知识库已切换为${next === "local" ? "本地 Vault" : "腾讯云"}。文件未移动或同步；旧聊天内容仅作为历史。`);
-      return changed;
-    } catch (error) {
-      new Notice(error instanceof Error ? error.message : "知识库切换失败，未更改文件。");
-      return false;
-    }
-  }
 
   async loadSettings(): Promise<void> {
     const stored = (await this.loadData()) as Partial<AgenticChatSettings> | null;
-    // Capture legacy skills/templates folder settings BEFORE the first save
-    // rewrites data.json in the new schema (mergeSettings drops those keys),
-    // so the one-time migration below can preserve the user's skills.
-    const legacySkillFolders = legacySkillFolderPaths(stored);
+    // Drop retired local/COS settings without migrating or deleting user files.
     this.settings = mergeSettings(stored);
-    if (stored && !stored.knowledgeMode && Object.keys(stored).length > 0) {
-      new Notice(`知识库模式迁移：保留原有${this.settings.knowledgeMode === "cloud" ? "腾讯云" : "本地 Vault"}写入位置。可在 Agent 设置中切换；不会迁移文件。`, 10000);
-    }
     hydrateSettingsSecrets(this.settings, this.secretStore);
     // S4: remember mode for broadcast guard; heals plan restore on restart
     this.lastSyncedMode = this.settings.mode;
-    if (legacySkillFolders.length > 0) {
-      // Run the migration before persisting the new schema: if it fails we
-      // skip the save, so data.json keeps the legacy keys and the migration
-      // retries on the next load instead of permanently losing the user's
-      // skills. Bounded one-time cost, only for configured legacy folders.
-      const migrated = await this.tryMigrateLegacySkillFolders(legacySkillFolders);
-      if (!migrated) return;
-    }
     await this.saveSettings();
-  }
-
-  /** Best-effort one-time migration of pre-plugins skills folders. Returns false when it failed and should be retried. */
-  private async tryMigrateLegacySkillFolders(folders: string[]): Promise<boolean> {
-    try {
-      const created = await this.pluginService.materializeLegacySkills(folders);
-      if (created) {
-        new Notice(t("main.notice.legacySkillsMigrated"));
-      }
-      return true;
-    } catch (error) {
-      console.warn("Agentic chat: could not migrate legacy skills folders", error);
-      return false;
-    }
   }
 
   async saveSettings(): Promise<void> {
@@ -434,16 +366,4 @@ export default class AgenticChatPlugin extends Plugin {
     await this.saveSettings();
     return true;
   }
-}
-
-/** Raw legacy skills/templates folder values from pre-plugins stored settings. */
-function legacySkillFolderPaths(stored: Partial<AgenticChatSettings> | null | undefined): string[] {
-  if (!stored || typeof stored !== "object") return [];
-  const raw = stored as unknown as Record<string, unknown>;
-  const folders: string[] = [];
-  for (const key of ["skillsFolder", "templatesFolder"]) {
-    const value = raw[key];
-    if (typeof value === "string" && value.trim()) folders.push(value.trim());
-  }
-  return folders;
 }

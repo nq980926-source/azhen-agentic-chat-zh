@@ -1,49 +1,47 @@
-import { DEFAULT_PHOTOS, healPhotos, type PhotoSettings } from "./photos/client";
-import { migrateKnowledgeMode, type KnowledgeMode } from "./agent/knowledge-mode";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import {
-  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
-  DEFAULT_OLLAMA_BASE_URL,
-  healProviderId,
-  type ModelConfig,
-  type PrivacySettings,
-  type ProviderId,
-} from "./llm/models";
-import { healPerToolMap, type ApprovalSettings, DEFAULT_APPROVAL_SETTINGS } from "./agent/approval";
-import { normalizeWorkingDirs } from "./agent/working-dir";
+import { DEFAULT_APPROVAL_SETTINGS,healPerToolMap,type ApprovalSettings } from "./agent/approval";
 import { migrateAzhenKnowledgeMcpWritePolicy } from "./agent/azhen-knowledge-policy";
-import { type AgentMode, DEFAULT_MODE, healMode } from "./agent/modes";
-import { DEFAULT_OUTPUT_STYLE, type OutputStyle, OUTPUT_STYLES } from "./agent/output-styles";
+import { DEFAULT_MODE,healMode,type AgentMode } from "./agent/modes";
+import { DEFAULT_OUTPUT_STYLE,OUTPUT_STYLES,type OutputStyle } from "./agent/output-styles";
 import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
-import { DEFAULT_PLUGIN_SETTINGS, healPluginMcpState, type PluginSettings } from "./plugins/settings";
+import { DEFAULT_TOOL_BUDGET_SETTINGS,healToolBudgetSettings,type ToolBudgetSettings } from "./agent/tool-budget";
+import { normalizeWorkingDirs } from "./agent/working-dir";
 import { t } from "./i18n";
-import { DEFAULT_PLUGINS_FOLDER } from "./plugins/loader";
-import { healMcpSettings, mcpServerStateFromServer, type McpSettings } from "./mcp/settings";
-import { WEB_SEARCH_PROVIDERS, type WebSearchProvider } from "./tools/web-search";
 import {
-  OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
-  OPENROUTER_API_KEY_SECRET_ID,
-  WEB_SEARCH_API_KEY_SECRET_ID,
-} from "./secrets/secret-store";
-import { DEFAULT_TOOL_BUDGET_SETTINGS, healToolBudgetSettings, type ToolBudgetSettings } from "./agent/tool-budget";
+DEFAULT_OLLAMA_BASE_URL,
+DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+healProviderId,
+type ModelConfig,
+type PrivacySettings,
+type ProviderId,
+} from "./llm/models";
+import { healMcpSettings,mcpServerStateFromServer,type McpSettings } from "./mcp/settings";
 import {
-  DEFAULT_PROXY_SETTINGS,
-  type ProxySettings,
-  normalizeNoProxy,
-  normalizeProxyUrl,
+DEFAULT_PROXY_SETTINGS,
+normalizeNoProxy,
+normalizeProxyUrl,
+type ProxySettings,
 } from "./network/proxy";
-import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import {
-  DEFAULT_OBSERVABILITY_SETTINGS,
-  healObservabilitySettings,
-  type ObservabilitySettings,
+DEFAULT_OBSERVABILITY_SETTINGS,
+healObservabilitySettings,
+type ObservabilitySettings,
 } from "./observability/settings";
+import { DEFAULT_PLUGINS_FOLDER } from "./plugins/loader";
+import { DEFAULT_PLUGIN_SETTINGS,healPluginMcpState,type PluginSettings } from "./plugins/settings";
 import {
-  DEFAULT_EMBEDDING_SETTINGS,
-  healEmbeddingSettings,
-  type EmbeddingProviderId,
-  type EmbeddingSettings,
+DEFAULT_EMBEDDING_SETTINGS,
+healEmbeddingSettings,
+type EmbeddingProviderId,
+type EmbeddingSettings,
 } from "./retrieval/embeddings";
+import {
+OPENAI_COMPATIBLE_API_KEY_SECRET_ID,
+OPENROUTER_API_KEY_SECRET_ID,
+WEB_SEARCH_API_KEY_SECRET_ID,
+} from "./secrets/secret-store";
+import { normalizeAllowedHosts } from "./tools/web-allowlist";
+import { WEB_SEARCH_PROVIDERS,type WebSearchProvider } from "./tools/web-search";
 
 export interface AgenticChatSettings {
   provider: ProviderId;
@@ -86,9 +84,6 @@ export interface AgenticChatSettings {
    * mutating tools. `plan` (read-only) is reached via the `/plan` command, not this default.
    */
   mode: AgentMode;
-  knowledgeMode: KnowledgeMode;
-  photos: PhotoSettings;
-  knowledgeModeMigration?: "local" | "cloud";
   /** How the assistant talks: a built-in system-prompt overlay. */
   outputStyle: OutputStyle;
   privacy: PrivacySettings;
@@ -191,8 +186,6 @@ export const DEFAULT_SETTINGS: AgenticChatSettings = {
   maxNetworkRetries: 2,
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   mode: DEFAULT_MODE,
-  knowledgeMode: "local",
-  photos: { ...DEFAULT_PHOTOS },
   outputStyle: DEFAULT_OUTPUT_STYLE,
   // Strongest privacy out of the box: zero data retention, no prompt
   // logging/training, and any fallback provider must also satisfy both.
@@ -258,9 +251,6 @@ export function mergeSettings(stored: Partial<AgenticChatSettings> | null | unde
     ),
     openaiCompatibleApiKey: typeof stored?.openaiCompatibleApiKey === "string" ? stored.openaiCompatibleApiKey : "",
     mode: healMode(stored?.mode),
-    photos: healPhotos(stored?.photos),
-    knowledgeMode: migrateKnowledgeMode(stored, { mcp: healedMcp, plugins: healedPlugins }),
-    knowledgeModeMigration: stored?.knowledgeModeMigration ?? (stored && Object.keys(stored).length > 0 && !stored.knowledgeMode ? migrateKnowledgeMode(stored, { mcp: healedMcp, plugins: healedPlugins }) : undefined),
     openaiCompatibleContextWindow: healContextWindow(stored?.openaiCompatibleContextWindow),
     outputStyle:
       stored?.outputStyle && stored.outputStyle in OUTPUT_STYLES ? stored.outputStyle : DEFAULT_OUTPUT_STYLE,
@@ -336,7 +326,7 @@ function migrateLegacyPluginServers(healedMcp: McpSettings, healedPlugins: Plugi
 }
 
 /** Retired feature keys removed from persisted data.json on load. */
-const RETIRED_SETTING_KEYS = ["projects", "agentsFolder", "enableBuiltinAgents"] as const;
+const RETIRED_SETTING_KEYS = ["projects", "agentsFolder", "enableBuiltinAgents", "photos", "knowledgeMode", "knowledgeModeMigration", "skillsFolder", "templatesFolder"] as const;
 
 /** Upper bound for the subagent timeout (24h) — keeps `setTimeout` under its 32-bit delay range. */
 export const MAX_SUBAGENT_TIMEOUT_SECONDS = 86_400;

@@ -1,16 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { rm } from "node:fs/promises";
-import type { App } from "obsidian";
+import { loadAgentRoles } from "../src/agent/subagents";
+import { createMcpServerSettings } from "../src/mcp/settings";
+import type { AgentTool, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
+import { rm } from "node:fs/promises";
+import type { App } from "obsidian";
+import { afterEach,describe,expect,it } from "vitest";
 import type { AgentRuntimeResources } from "../src/agent/runtime-resources";
+import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
 import type { AgentRole } from "../src/agent/subagents";
-import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import type { WebFetcher } from "../src/tools/web-fetch";
 import type { AgentToolCallController } from "../src/agent/tool-call-controller";
+import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import type { WebFetcher } from "../src/tools/web-fetch";
 
 /** Arbitrary dispatch fixture — the name is test data, not a built-in role. */
 const PROFILE: AgentRole = {
@@ -126,6 +128,7 @@ function cannedChildStream(text: string): StreamFn {
 function makeRuntime(options: {
   settings?: AgenticChatSettings;
   profiles?: AgentRole[];
+  mcpTools?: AgentTool[];
   streamFn?: StreamFn;
   recordUsage?: (usage: { totalTokens: number }) => void;
   webFetch?: WebFetcher;
@@ -135,7 +138,7 @@ function makeRuntime(options: {
   return new AgentSubagentRuntime({
     app: { vault: {}, workspace: {} } as unknown as App,
     getSettings: () => options.settings ?? settings(),
-    getResources: () => resources(options.profiles),
+    getResources: () => ({ ...resources(options.profiles), mcpTools: options.mcpTools ?? [] }),
     buildStreamFn: () => options.streamFn ?? cannedChildStream("ok"),
     recordUsage: (usage) => options.recordUsage?.(usage),
     webFetch: options.webFetch ?? noopWebFetch,
@@ -145,6 +148,19 @@ function makeRuntime(options: {
 }
 
 describe("AgentSubagentRuntime", () => {
+  it("gives the built-in explorer confirmed cloud reads in Plan, never other file servers", () => {
+    const current = settings({ mode: "plan" });
+    current.mcp.servers = [createMcpServerSettings({ id:"knowledge", url:"https://106.55.92.40/mcp", enabled:true })];
+    const profile = loadAgentRoles()[0];
+    const mcpTools = ["mcp__knowledge__read_file", "mcp__other__read_file", "mcp__knowledge__write_file"].map(name => ({name, label:name, description:name, parameters:{type:"object",properties:{}}, execute:async()=>({content:[],details:{}})}) as AgentTool);
+    const child = makeRuntime({ settings: current, profiles: [profile], mcpTools }).createChildAgent(profile);
+    const names = child.state.tools.map(t => t.name);
+    expect(names).toContain("mcp__knowledge__read_file");
+    expect(names).toContain("read_skill_file");
+    expect(names).not.toContain("mcp__other__read_file");
+    expect(names).not.toContain("mcp__knowledge__write_file");
+    expect(names).not.toContain("read");
+  });
   it("creates child agents with profile prompt, model override, and parent-denied tools stripped", () => {
     const runtime = makeRuntime({
       settings: settings({
@@ -158,7 +174,7 @@ describe("AgentSubagentRuntime", () => {
     expect(child.state.systemPrompt).toContain("child prompt");
     expect(child.state.systemPrompt).toContain("## Runtime date context (authoritative for relative dates)");
     expect(child.state.model.id).toBe("child/model");
-    expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
+    expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read_skill", "read_skill_file"]);
   });
 
   it("routes child tool calls through parent hooks with per-child call id namespaces", async () => {
@@ -224,7 +240,6 @@ describe("AgentSubagentRuntime", () => {
     expect(child.state.tools.map((tool) => tool.name).sort()).toEqual([
       "fetch_url",
       "list_artifacts",
-      "read",
       "read_artifact",
       "search_artifact",
       "web_search",
@@ -243,7 +258,7 @@ describe("AgentSubagentRuntime", () => {
 
     const child = runtime.createChildAgent(profile);
 
-    expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read"]);
+    expect(child.state.tools.map((tool) => tool.name).sort()).toEqual(["read_skill", "read_skill_file"]);
   });
 
   it("creates a parent subagent tool wired to child creation and usage accounting", async () => {

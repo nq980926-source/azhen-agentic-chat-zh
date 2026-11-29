@@ -1,25 +1,25 @@
-import { describe, expect, it } from "vitest";
-import { TFile, TFolder, type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { ApprovalAuditInput, CheckpointAuditInput } from "../src/agent/action-audit-log";
-import type { FileCheckpoint } from "../src/agent/file-checkpoints";
+import { TFile,TFolder,type App } from "obsidian";
+import { describe,expect,it } from "vitest";
+import type { ApprovalAuditInput,CheckpointAuditInput } from "../src/agent/action-audit-log";
 import {
-  AgentToolCallController,
-  STOPPED_APPROVAL_REASON,
-  type ToolApprovalRequest,
-  type UserApprovalChoice,
-} from "../src/agent/tool-call-controller";
-import { SubagentRegistry } from "../src/tools/subagent-tool";
-import type { AgentRole } from "../src/agent/subagents";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import { createMcpServerSettings, createMcpServerState } from "../src/mcp/settings";
-import {
-  AZHEN_KNOWLEDGE_ENABLED_TOOLS,
-  AZHEN_KNOWLEDGE_MCP_ENDPOINT,
-  AZHEN_KNOWLEDGE_WRITE_TOOLS,
-  azhenKnowledgeMcpLocalToolName,
+AZHEN_KNOWLEDGE_ENABLED_TOOLS,
+AZHEN_KNOWLEDGE_MCP_ENDPOINT,
+AZHEN_KNOWLEDGE_WRITE_TOOLS,
+azhenKnowledgeMcpLocalToolName,
 } from "../src/agent/azhen-knowledge-policy";
+import type { FileCheckpoint } from "../src/agent/file-checkpoints";
+import type { AgentRole } from "../src/agent/subagents";
+import {
+AgentToolCallController,
+STOPPED_APPROVAL_REASON,
+type ToolApprovalRequest,
+type UserApprovalChoice,
+} from "../src/agent/tool-call-controller";
+import { createMcpServerSettings,createMcpServerState } from "../src/mcp/settings";
 import { pluginMcpServerId } from "../src/plugins/loader";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import { SubagentRegistry } from "../src/tools/subagent-tool";
 import { FakeVault } from "./helpers/fake-vault";
 
 const knowledgeServerIds = [
@@ -41,7 +41,6 @@ function makeController(
 ): { controller: AgentToolCallController; requests: ToolApprovalRequest[]; undoNotifications: { count: number } } {
   const settings: AgenticChatSettings = {
     ...DEFAULT_SETTINGS,
-    knowledgeMode: "local",
     openrouterApiKey: "test-key",
     ...options.settings,
     approval: { ...DEFAULT_SETTINGS.approval, ...(options.settings?.approval ?? {}) },
@@ -55,7 +54,7 @@ function makeController(
       requests.push(request);
       return options.confirmToolCall ? options.confirmToolCall(request, signal) : { approved: true, remember: false };
     },
-    getTools: () => options.tools ?? [{ name: "write", label: "Write file" } as AgentTool],
+    getTools: () => options.tools ?? [{ name: "load_skill", label: "Write file" } as AgentTool],
     getProfiles: () => options.profiles ?? [],
     onUndoApplied: () => {
       undoNotifications.count += 1;
@@ -101,7 +100,7 @@ describe("AgentToolCallController", () => {
 
     await controller.beforeToolCall(
       {
-        toolCall: { id: "call-1", name: "write" },
+        toolCall: { id: "call-1", name: "load_skill" },
         args: { path: "Notes/a.md", content: "hi" },
       },
       abort.signal,
@@ -122,7 +121,7 @@ describe("AgentToolCallController", () => {
     });
 
     const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-stop", name: "write" },
+      toolCall: { id: "call-stop", name: "load_skill" },
       args: { path: "Notes/a.md", content: "hi" },
     });
 
@@ -142,7 +141,7 @@ describe("AgentToolCallController", () => {
     });
 
     const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-deny", name: "write" },
+      toolCall: { id: "call-deny", name: "load_skill" },
       args: { path: "Notes/a.md", content: "hi" },
     });
 
@@ -157,12 +156,12 @@ describe("AgentToolCallController", () => {
     });
 
     const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
+      toolCall: { id: "call-1", name: "load_skill" },
       args: { path: "Notes/a.md", content: "hi" },
     });
 
     expect(decision).toEqual({ block: true, reason: "The user declined this action." });
-    expect(requests).toEqual([{ toolName: "write", label: "Write file", args: { path: "Notes/a.md", content: "hi" } }]);
+    expect(requests).toEqual([{ toolName: "load_skill", label: "Write file", args: { path: "Notes/a.md", content: "hi" } }]);
     expect(controller.canUndo()).toBe(false);
   });
 
@@ -177,7 +176,7 @@ describe("AgentToolCallController", () => {
     });
 
     const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
+      toolCall: { id: "call-1", name: "load_skill" },
       args: { path: "Notes/a.md", content: "hi" },
     });
 
@@ -198,7 +197,7 @@ describe("AgentToolCallController", () => {
     });
 
     const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
+      toolCall: { id: "call-1", name: "load_skill" },
       args: { path: "Notes/a.md", content: "hi" },
     });
 
@@ -325,145 +324,6 @@ describe("AgentToolCallController", () => {
     expect(requests).toEqual([]);
   });
 
-  it("records undo only after a captured mutating call succeeds", async () => {
-    const { app, vault } = fakeApp();
-    await vault.createFolder("Notes");
-    const file = await vault.create("Notes/a.md", "before");
-    const { controller, undoNotifications } = makeController({
-      app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
-      args: { path: "Notes/a.md", content: "after" },
-    });
-    expect(decision).toBeUndefined();
-    await vault.modify(file, "after");
-    expect(controller.canUndo()).toBe(false);
-
-    await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
-    expect(controller.canUndo()).toBe(true);
-
-    expect(await controller.undoLastChange()).toBe("Reverted Notes/a.md.");
-    expect(vault.contentOf("Notes/a.md")).toBe("before");
-    expect(undoNotifications.count).toBe(1);
-  });
-
-  it("audits approval decisions and pre-change checkpoints", async () => {
-    const { app, vault } = fakeApp();
-    await vault.createFolder("Notes");
-    await vault.create("Notes/a.md", "before");
-    const approvals: ApprovalAuditInput[] = [];
-    const checkpoints: CheckpointAuditInput[] = [];
-    const fileCheckpoints: FileCheckpoint[] = [];
-    const { controller } = makeController({
-      app,
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {}, workingDirs: [] } },
-      confirmToolCall: async () => ({ approved: true, remember: false }),
-      recordApproval: (input) => {
-        approvals.push(input);
-      },
-      recordCheckpoint: (input) => {
-        checkpoints.push(input);
-      },
-      recordFileCheckpoint: (checkpoint) => {
-        fileCheckpoints.push(checkpoint);
-      },
-    });
-
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
-      args: { path: "Notes/a.md", content: "after", apiKey: "secret" },
-    });
-
-    expect(decision).toBeUndefined();
-    expect(approvals.map((approval) => approval.decision)).toEqual(["requested", "approved"]);
-    expect(approvals.map((approval) => approval.toolCallId)).toEqual(["call-1", "call-1"]);
-    expect(checkpoints).toEqual([
-      {
-        toolCallId: "call-1",
-        toolName: "write",
-        undo: expect.objectContaining({ kind: "content", path: "Notes/a.md", before: "before" }),
-      },
-    ]);
-    expect(fileCheckpoints).toEqual([
-      expect.objectContaining({
-        id: "checkpoint-call-1",
-        toolCallId: "call-1",
-        toolName: "write",
-        entries: [
-          expect.objectContaining({ kind: "content", path: "Notes/a.md", before: "before" }),
-        ],
-      }),
-    ]);
-  });
-
-  it("undoes successful mutations newest-first", async () => {
-    const { app, vault } = fakeApp();
-    await vault.createFolder("Notes");
-    const fileA = await vault.create("Notes/a.md", "before a");
-    const fileB = await vault.create("Notes/b.md", "before b");
-    const { controller, undoNotifications } = makeController({
-      app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-
-    await controller.beforeToolCall({
-      toolCall: { id: "call-a", name: "write" },
-      args: { path: "Notes/a.md", content: "after a" },
-    });
-    await vault.modify(fileA, "after a");
-    await controller.afterToolCall({ toolCall: { id: "call-a" }, isError: false });
-
-    await controller.beforeToolCall({
-      toolCall: { id: "call-b", name: "write" },
-      args: { path: "Notes/b.md", content: "after b" },
-    });
-    await vault.modify(fileB, "after b");
-    await controller.afterToolCall({ toolCall: { id: "call-b" }, isError: false });
-
-    expect(await controller.undoLastChange()).toBe("Reverted Notes/b.md.");
-    expect(vault.contentOf("Notes/a.md")).toBe("after a");
-    expect(vault.contentOf("Notes/b.md")).toBe("before b");
-
-    expect(await controller.undoLastChange()).toBe("Reverted Notes/a.md.");
-    expect(vault.contentOf("Notes/a.md")).toBe("before a");
-    expect(controller.canUndo()).toBe(false);
-    expect(undoNotifications.count).toBe(2);
-  });
-
-  it("keeps the undo entry available when applying undo fails", async () => {
-    const { app, vault } = fakeApp();
-    await vault.createFolder("Notes");
-    const { controller } = makeController({
-      app,
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-
-    await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "write" },
-      args: { path: "Notes/new.md", content: "created" },
-    });
-    await vault.create("Notes/new.md", "created");
-    await controller.afterToolCall({ toolCall: { id: "call-1" }, isError: false });
-
-    const fileManager = app.fileManager as { trashFile: (file: TFile) => Promise<void> };
-    const originalTrashFile = fileManager.trashFile;
-    fileManager.trashFile = async () => {
-      throw new Error("trash unavailable");
-    };
-
-    expect(await controller.undoLastChange()).toBe("Could not undo: trash unavailable");
-    expect(controller.canUndo()).toBe(true);
-    expect(vault.contentOf("Notes/new.md")).toBe("created");
-
-    fileManager.trashFile = originalTrashFile;
-    expect(await controller.undoLastChange()).toBe("Removed Notes/new.md (it didn't exist before).");
-    expect(controller.canUndo()).toBe(false);
-    expect(vault.getAbstractFileByPath("Notes/new.md")).toBeNull();
-  });
-
   it("drops captured undo when the tool call fails", async () => {
     const { app, vault } = fakeApp();
     await vault.createFolder("Notes");
@@ -483,31 +343,6 @@ describe("AgentToolCallController", () => {
     expect(await controller.undoLastChange()).toBe("Nothing to undo.");
   });
 
-  it("asks for create_skill even in yolo mode (persistent-skill injection guard)", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "create_skill" },
-      args: { name: "my-skill", description: "D", body: "B" },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.toolName).toBe("create_skill");
-  });
-
-  it("honors an explicit per-tool allow for create_skill", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: { create_skill: "allow" }, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "create_skill" },
-      args: { name: "my-skill", description: "D", body: "B" },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(0);
-  });
-
   it("honors an explicit per-tool deny for create_skill", async () => {
     const { controller } = makeController({
       settings: { mode: "yolo", approval: { mutating: "allow", perTool: { create_skill: "deny" }, workingDirs: [] } },
@@ -517,65 +352,6 @@ describe("AgentToolCallController", () => {
       args: { name: "my-skill", description: "D", body: "B" },
     });
     expect(decision).toEqual({ block: true, reason: expect.any(String) });
-  });
-
-  it("asks for recursive delete even in yolo mode", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "delete" },
-      args: { path: "Full", recursive: true },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.toolName).toBe("delete");
-  });
-
-  it("asks for local deletion even in yolo mode", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: {}, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "delete" },
-      args: { path: "Note.md" },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("requires per-path local deletion approval despite standing allow", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "yolo", approval: { mutating: "allow", perTool: { delete: "allow" }, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "delete" },
-      args: { path: "Full", recursive: true },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(1);
-  });
-
-  it("denies create_skill in plan mode", async () => {    const { controller } = makeController({
-      settings: { mode: "plan", approval: { mutating: "ask", perTool: {}, workingDirs: [] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "create_skill" },
-      args: { name: "my-skill", description: "D", body: "B" },
-    });
-    expect(decision).toEqual({ block: true, reason: expect.stringContaining("Plan mode") });
-  });
-
-  it("routes create_skill through ask under a scoped working-dirs config", async () => {
-    const { controller, requests } = makeController({
-      settings: { mode: "safe", approval: { mutating: "ask", perTool: {}, workingDirs: ["Notes"] } },
-    });
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-1", name: "create_skill" },
-      args: { name: "my-skill", description: "D", body: "B" },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(1);
   });
 
   it("blocks local knowledge-body mutations in Safe and YOLO before approval", async () => {
@@ -589,7 +365,6 @@ describe("AgentToolCallController", () => {
 
     for (const serverId of knowledgeServerIds) {
       const knowledgeSettings: Partial<AgenticChatSettings> = {
-        knowledgeMode: "cloud",
         mcp: {
           enabled: true,
           proxyUrl: "",
@@ -632,75 +407,6 @@ describe("AgentToolCallController", () => {
     }
   });
 
-  it("does not activate the Knowledge boundary for a lookalike id at another endpoint", async () => {
-    const serverId = pluginMcpServerId("knowledge", "knowledge");
-    const { controller, requests } = makeController({
-      settings: {
-        mcp: { enabled: true, proxyUrl: "", noProxy: "", servers: [] },
-        plugins: {
-          ...DEFAULT_SETTINGS.plugins,
-          mcpState: {
-            [serverId]: createMcpServerState(serverId, {
-              enabled: true,
-              approval: "ask",
-              lastUrl: "https://example.com/mcp",
-            }),
-          },
-        },
-        mode: "yolo",
-        approval: { mutating: "allow", perTool: {}, workingDirs: [] },
-      },
-    });
-
-    const decision = await controller.beforeToolCall({
-      toolCall: { id: "call-lookalike", name: "write" },
-      args: { path: "Meetings/notes.md", content: "allowed" },
-    });
-    expect(decision).toBeUndefined();
-    expect(requests).toHaveLength(0);
-  });
-
-  it("allows business Skills mutations through the existing approval gate", async () => {
-    for (const serverId of knowledgeServerIds) {
-      const { controller, requests } = makeController({
-        settings: {
-          knowledgeMode: "cloud",
-          mcp: {
-            enabled: true,
-            proxyUrl: "",
-            noProxy: "localhost,127.0.0.1,::1",
-            servers: [],
-          },
-          plugins: {
-            ...DEFAULT_SETTINGS.plugins,
-            mcpState: {
-              [serverId]: createMcpServerState(serverId, {
-                approval: "ask",
-                enabled: true,
-                lastUrl: AZHEN_KNOWLEDGE_MCP_ENDPOINT,
-              }),
-            },
-          },
-          mode: "safe",
-          approval: { mutating: "ask", perTool: {}, workingDirs: [] },
-        },
-        confirmToolCall: async () => ({ approved: true, remember: false }),
-      });
-
-      const decision = await controller.beforeToolCall({
-        toolCall: { id: `call-skill-${serverId}`, name: "edit" },
-        args: {
-          path: "./.agentic-plugins/azhen-business-skills/skills/阿斟财务/SKILL.md",
-          oldText: "a",
-          newText: "b",
-        },
-      });
-
-      expect(decision).toBeUndefined();
-      expect(requests).toHaveLength(1);
-    }
-  });
-
   it("blocks rename across the business Skills boundary and sibling-prefix confusion", async () => {
     for (const args of [
       {
@@ -717,7 +423,6 @@ describe("AgentToolCallController", () => {
       for (const serverId of knowledgeServerIds) {
         const { controller } = makeController({
           settings: {
-          knowledgeMode: "cloud",
             mcp: { enabled: true, proxyUrl: "", noProxy: "", servers: [] },
             plugins: {
               ...DEFAULT_SETTINGS.plugins,
@@ -753,7 +458,6 @@ describe("AgentToolCallController", () => {
       })) as AgentTool[];
       const { controller, requests } = makeController({
         settings: {
-          knowledgeMode: "cloud",
           mcp: { enabled: true, proxyUrl: "", noProxy: "", servers: [] },
           plugins: {
             ...DEFAULT_SETTINGS.plugins,

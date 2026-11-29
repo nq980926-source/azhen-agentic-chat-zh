@@ -1,22 +1,21 @@
-import { type App, TFolder, TFile } from "obsidian";
-import type { Skill } from "../skills/skill-prompt";
+import { type App,TFile,TFolder } from "obsidian";
 import {
-  applyMcpServerState,
-  createMcpServerSettings,
-  mcpServerStateFromServer,
-  type McpServerSettings,
-  type McpServerState,
+applyMcpServerState,
+createMcpServerSettings,
+type McpServerSettings,
+type McpServerState,
+mcpServerStateFromServer,
 } from "../mcp/settings";
-import { parseSkillMarkdown } from "../skills/skill-format";
+import type { Skill } from "../skills/skill-prompt";
 import { sha256Hex } from "../utils/sha256";
 import {
-  AGENT_PLUGINS_MCP_SCHEMA_ID,
-  type PluginMcpServer,
-  type PluginMcpValidation,
-  type PluginManifest,
-  type PluginReportItem,
-  validateMcpConfig,
-  validatePluginManifest,
+AGENT_PLUGINS_MCP_SCHEMA_ID,
+type PluginManifest,
+type PluginMcpServer,
+type PluginMcpValidation,
+type PluginReportItem,
+validateMcpConfig,
+validatePluginManifest,
 } from "./manifest";
 
 /** Vault folder that holds Agent Plugins packages. */
@@ -135,7 +134,8 @@ async function loadPluginDir(
   reports.push(...validation.reports);
   const parsed = validation.manifest as PluginManifest;
 
-  const { skills, skillReports } = await loadPluginSkills(app, rootPath, reports);
+  const skills: Skill[] = [];
+  const skillReports: PluginReportItem[] = [];
   const { mcpValidation, mcpServers } = await loadPluginMcp(app, rootPath, parsed.name, reports);
 
   const enabled = enabledPlugins[parsed.name] !== false;
@@ -189,49 +189,6 @@ async function readPluginManifest(
  * directories containing a SKILL.md are treated as skills; invalid skills are
  * skipped and reported without affecting the rest of the plugin.
  */
-async function loadPluginSkills(
-  app: App,
-  rootPath: string,
-  reports: PluginReportItem[],
-): Promise<{ skills: Skill[]; skillReports: PluginReportItem[] }> {
-  const skillsPath = `${rootPath}/skills`;
-  const skillsEntry = app.vault.getAbstractFileByPath(skillsPath);
-  if (skillsEntry && !(skillsEntry instanceof TFolder)) {
-    const message = `skills/ exists but is not a directory; skills are disabled for this plugin.`;
-    reports.push({ severity: "error", message });
-    return { skills: [], skillReports: [{ severity: "error", message }] };
-  }
-  const entries = await listSubdirectories(app, skillsPath);
-  const skillReports: PluginReportItem[] = [];
-  const skills: Skill[] = [];
-  for (const dirPath of entries) {
-    const segments = dirPath.split("/");
-    const dirName = segments[segments.length - 1] ?? dirPath;
-    const raw = await readVaultFile(app, `${dirPath}/SKILL.md`);
-    if (raw === null) {
-      const message = `skills/${dirName}/SKILL.md is missing; skill skipped.`;
-      skillReports.push({ severity: "error", message });
-      reports.push({ severity: "error", message });
-      continue;
-    }
-    const parsed = parseSkillMarkdown(raw, `${dirPath}/SKILL.md`);
-    if (!parsed.skill) {
-      const message = `skills/${dirName}/SKILL.md: ${parsed.problems.join(" ")} Skill skipped.`;
-      skillReports.push({ severity: "error", message });
-      reports.push({ severity: "error", message });
-      continue;
-    }
-    if (parsed.skill.name !== dirName.normalize("NFKC")) {
-      const message = `skills/${dirName}/SKILL.md: name "${parsed.skill.name}" must match the skill directory name; skill skipped.`;
-      skillReports.push({ severity: "error", message });
-      reports.push({ severity: "error", message });
-      continue;
-    }
-    skills.push(parsed.skill);
-  }
-  return { skills, skillReports };
-}
-
 /**
  * Discover + validate mcp.json. Missing mcp.json is valid absence (§6.2).
  * Invalid top-level disables MCP for this plugin only; invalid or unsupported
@@ -490,25 +447,6 @@ function fileEntry(app: App, path: string): TFile | null {
 }
 
 /** Immediate subdirectories of a vault folder, tree-first merged with the adapter. */
-async function listSubdirectories(app: App, path: string): Promise<string[]> {
-  const entry = folderEntry(app, path);
-  const dirs = new Set<string>();
-  if (entry) {
-    for (const child of entry.children ?? []) {
-      if (child instanceof TFolder) dirs.add(child.path);
-    }
-  }
-  try {
-    const listing = await app.vault.adapter.list(path);
-    for (const entryPath of listing?.folders ?? []) {
-      const normalized = trimEdges(entryPath, (char) => char !== "/");
-      if (normalized) dirs.add(normalized);
-    }
-  } catch {
-    // Adapter unavailable or folder absent; tree results (if any) still stand.
-  }
-  return [...dirs].sort((a, b) => a.localeCompare(b));
-}
 
 /** Trim leading/trailing characters that fail `keep` (regex-free, linear). */
 function trimEdges(input: string, keep: (char: string) => boolean): string {

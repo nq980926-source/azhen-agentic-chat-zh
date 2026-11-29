@@ -1,58 +1,54 @@
-import { adaptKnowledgeStorage } from "../skills/knowledge-storage";
-import { isKnowledgeServer, knowledgeModeOverlay, knowledgeToolBlocked, knowledgeFetchBlocked } from "./knowledge-mode";
-import { type App } from "obsidian";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { Skill } from "../skills/skill-prompt";
-import type { AgenticChatSettings } from "../settings";
-import { builtinSkills } from "../skills/builtin-skills";
-import {
-  loadPlugins,
-  resolveMcpServers,
-  type LoadedPlugin,
-} from "../plugins/loader";
-import { createVaultTools } from "../tools/vault-tools";
-import { createWebTools } from "../tools/web-tools";
-import { createMemoryTools } from "../tools/memory-tools";
-import { createDocumentTools } from "../tools/document-tools";
-import type { WebFetcher } from "../tools/web-fetch";
-import { createAskUserTool, type AskUserHandler } from "../tools/ask-user-tool";
-import { createReadSkillTool, createReadSkillFileTool } from "../tools/read-skill-tool";
-import { createSkillLoadTools, createCreateSkillTool, type SkillScaffolder } from "../tools/skill-tools";
-import { SkillLoadRegistry } from "../skills/skill-load-state";
-import { formatSkillInvocation } from "../skills/skills";
-import { wrapToolOutput } from "../tools/tool-output-wrapper";
-import { truncateToolOutput } from "../vault/truncate";
-import { createMcpFetcher } from "../mcp/fetcher";
-import { createMcpToolsWithDiagnostics, type McpServerDiagnostic } from "../mcp/tools";
-import { mcpServerStateFromServer, type McpServerSettings } from "../mcp/settings";
-import { createToolArtifactTools } from "../artifacts/tool-artifact-tools";
+import { type App } from "obsidian";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import { type IgnoreMatcher } from "../vault/ignore";
+import { createToolArtifactTools } from "../artifacts/tool-artifact-tools";
+import { McpHttpClient } from "../mcp/client";
+import { createMcpFetcher } from "../mcp/fetcher";
+import { mcpServerStateFromServer,type McpServerSettings } from "../mcp/settings";
+import { createMcpToolsWithDiagnostics,type McpServerDiagnostic } from "../mcp/tools";
+import {
+loadPlugins,
+resolveMcpServers,
+type LoadedPlugin,
+} from "../plugins/loader";
+import type { AgenticChatSettings } from "../settings";
+import { CloudSkills } from "../skills/cloud-skills";
+import { SkillLoadRegistry } from "../skills/skill-load-state";
+import type { Skill } from "../skills/skill-prompt";
+import { formatSkillInvocation } from "../skills/skills";
+import { createAskUserTool,type AskUserHandler } from "../tools/ask-user-tool";
+import { createReadSkillFileTool,createReadSkillTool } from "../tools/read-skill-tool";
+import { createSkillLoadTools,type SkillScaffolder } from "../tools/skill-tools";
+import { wrapToolOutput } from "../tools/tool-output-wrapper";
+import type { WebFetcher } from "../tools/web-fetch";
+import { createWebTools } from "../tools/web-tools";
 import { createFileSystemDenyMatcher } from "../vault/file-system-sandbox";
+import { type IgnoreMatcher } from "../vault/ignore";
 import type { ReadMemo } from "../vault/read-memo";
-import { formatInstructionsOverlay, loadVaultInstructions } from "./instructions";
-import { buildRuntimeDateContext } from "./runtime-date-context";
 import {
-  AZHEN_KNOWLEDGE_PROMPT_OVERLAY,
-  hasEnabledAzhenKnowledgeMcp,
-  migrateAzhenKnowledgeMcpWritePolicy,
+AZHEN_KNOWLEDGE_PROMPT_OVERLAY,
+hasEnabledAzhenKnowledgeMcp,isAzhenKnowledgeMcpEndpoint,migrateAzhenKnowledgeMcpWritePolicy
 } from "./azhen-knowledge-policy";
-import {
-  type AgentRole,
-  formatAgentRolesForSystemPrompt,
-  loadAgentRoles,
-} from "./subagents";
-import { buildSystemPrompt } from "./system-prompt";
+import { allowsBusinessTool } from "./cloud-boundary";
 import { MODES } from "./modes";
 import { OUTPUT_STYLES } from "./output-styles";
+import { buildRuntimeDateContext } from "./runtime-date-context";
 import {
-  applyToolBudget,
-  type ToolBudgetSnapshot,
-  type ToolBudgetState,
+formatAgentRolesForSystemPrompt,
+loadAgentRoles,
+type AgentRole,
+} from "./subagents";
+import { buildSystemPrompt } from "./system-prompt";
+import {
+applyToolBudget,
+type ToolBudgetSnapshot,
+type ToolBudgetState,
 } from "./tool-budget";
 
 export interface AgentRuntimeResources {
   skills: Skill[];
+  cloudSkills?: CloudSkills;
+  skillError?: string;
   plugins: LoadedPlugin[];
   profiles: AgentRole[];
   instructionsOverlay: string;
@@ -87,13 +83,14 @@ export async function loadAgentRuntimeResources(
     folder: settings.plugins.folder,
     enabledPlugins: settings.plugins.enabled,
   });
-  const skills = await loadRuntimeSkills(app, settings, plugins);
+  let skills: Skill[];
+  let cloudSkills: CloudSkills | undefined;
+  let skillError: string | undefined;
   const profiles = loadAgentRoles();
   // Standing instructions (AGENTS.md -> CLAUDE.md -> GEMINI.md at the vault root):
   // re-read every turn so agent/user edits land in the next system prompt. The
   // adapter guard keeps minimal test harnesses working.
-  const adapter = app.vault.adapter;
-  const instructionsOverlay = adapter ? formatInstructionsOverlay(await loadVaultInstructions(adapter)) : "";
+  const instructionsOverlay = "";
   const mcpProxySettings = settings.mcp.proxyUrl
     ? settings.mcp
     : { proxyUrl: settings.network.proxyUrl, noProxy: settings.network.noProxy };
@@ -104,7 +101,10 @@ export async function loadAgentRuntimeResources(
   let knowledgeIdentityChanged = false;
   for (const server of pluginServers) {
     const state = settings.plugins.mcpState[server.id];
-    if (state && !state.lastUrl) {
+    if (!state) continue;
+    // mcp.json owns the current endpoint. Never authorize a tool using a stale
+    // cloud URL/marker after the actual transport has changed to another host.
+    if (state.lastUrl !== server.url) {
       state.lastUrl = server.url;
       knowledgeIdentityChanged = true;
     }
@@ -129,22 +129,36 @@ export async function loadAgentRuntimeResources(
   };
   const mcp = webFetch
     ? await createMcpToolsWithDiagnostics(
-        { ...settings.mcp, servers: mcpServers.filter(server => settings.knowledgeMode !== "local" || !isKnowledgeServer(settings, server)) },
+        { ...settings.mcp, servers: mcpServers },
         createMcpFetcher(mcpProxySettings, webFetch),
         {
           onServerChanged: persistMcpServerChange,
           artifactStore,
-          canExecute: name => !knowledgeToolBlocked(settings, name),
         },
       )
     : { tools: [], diagnostics: [] };
+  try {
+    const candidates = settings.mcp.enabled ? mcpServers.filter(s => s.enabled && isAzhenKnowledgeMcpEndpoint(s.url)) : [];
+    if (!webFetch || candidates.length !== 1) throw Error("Knowledge MCP 未连接或来源不唯一。");
+    const server = candidates[0];
+    if (["list_files", "read_file"].some(name => settings.approval.perTool[`mcp__${server.id}__${name}`] === "deny")) throw Error("云端 Skill 读取被用户设置禁止。");
+    if (!mcp.diagnostics.some(d => d.serverId === server.id && d.status === "ok" && d.toolNames.includes("list_files") && d.toolNames.includes("read_file"))) throw Error("Knowledge MCP 读取工具不可用。");
+    cloudSkills = CloudSkills.fromClient(new McpHttpClient({ server, fetcher: createMcpFetcher(mcpProxySettings, webFetch), onServerChanged: persistMcpServerChange }));
+    skills = await cloudSkills.discover();
+    if (!skills.length) skillError = "云端没有可用 Skill，请先将规则放置到现有 Knowledge 目录。未使用本地规则。";
+  } catch {
+    skills = [];
+    cloudSkills = undefined;
+    skillError = "云端 Skill 读取失败或结果不完整；本次没有加载 Skill，普通聊天可继续。请检查 Knowledge MCP 及云端 Skill 文件。";
+  }
   return {
+    cloudSkills, skillError,
     skills,
     plugins,
     profiles,
     instructionsOverlay,
     ignoreMatcher,
-    mcpTools: mcp.tools,
+    mcpTools: mcp.tools.filter(t => allowsBusinessTool(settings, t.name)),
     mcpDiagnostics: mcp.diagnostics,
   };
 }
@@ -162,7 +176,7 @@ export function composeAgentSystemPrompt(
     selfAwarenessOverlay,
     runtimeDateContext,
     presentationContext,
-    settings.knowledgeMode === "cloud" && hasEnabledAzhenKnowledgeMcp(settings) ? AZHEN_KNOWLEDGE_PROMPT_OVERLAY : "",
+    hasEnabledAzhenKnowledgeMcp(settings) ? AZHEN_KNOWLEDGE_PROMPT_OVERLAY : "",
     longTermMemoryOverlay ?? "",
     resources.instructionsOverlay,
     MODES[settings.mode].promptOverlay,
@@ -170,7 +184,8 @@ export function composeAgentSystemPrompt(
     formatAgentRolesForSystemPrompt(resources.profiles),
     pluginSkillTrustBoundary(resources.plugins, settings.plugins.folder),
     formatLoadedSkillsOverlay(resources.skills, skillLoads),
-    knowledgeModeOverlay(settings.knowledgeMode),
+    "Business knowledge and Skills use Knowledge MCP only. Local business files are unavailable. Skill changes need explicit user authorization.",
+    resources.skillError ?? "",
   ];
   return buildSystemPrompt(settings.systemPrompt, resources.skills, overlays);
 }
@@ -213,8 +228,7 @@ function formatLoadedSkillsOverlay(skills: Skill[], skillLoads?: SkillLoadRegist
   });
   const joined = blocks.join("\n\n");
   if (joined.length <= MAX_LOADED_SKILLS_CHARS) return joined;
-  const truncated = truncateToolOutput(joined, MAX_LOADED_SKILLS_CHARS);
-  return `${truncated}\n\n[Loaded skills truncated at ${MAX_LOADED_SKILLS_CHARS} chars — unload some skills to free context.]`;
+  return "云端 Skill 正文超过已加载规则上下文限制；本次未注入不完整规则。请卸载部分 Skill 或按需 read_skill。";
 }
 
 /**
@@ -273,26 +287,19 @@ export function buildAgentParentTools(options: {
   azhenMemoryTools?: AgentTool[];
   /** Cloud Memory is the only automatic long-term-memory path for this runtime. */
   azhenMemoryEnabled?: boolean;
-  photoTools?: AgentTool[];
   /** Finance-specific deterministic query tools. */
   azhenFinanceTools?: AgentTool[];
 }): { tools: AgentTool[]; toolBudget: ToolBudgetSnapshot } {
-  const scope = options.settings.knowledgeMode;
   const tools = [
-    ...createVaultTools(options.app, options.resources.ignoreMatcher, options.readMemo, { enforcePhysicalBoundary: true, canExecute: () => !options.getSettings || options.getSettings().knowledgeMode === scope }),
     ...(options.askUser ? [createAskUserTool(options.askUser)] : []),
-    ...(options.azhenMemoryEnabled ? [] : createMemoryTools(options.app)),
-    ...createDocumentTools(options.app, options.artifactStore),
-    ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, url => !knowledgeFetchBlocked(options.settings, url)),
+    ...createWebTools(options.settings.web, options.webFetch, options.artifactStore, url => /^https?:\/\//i.test(url)),
     ...createToolArtifactTools(options.artifactStore),
     ...(options.azhenMemoryTools ?? []),
-    ...(options.photoTools ?? []),
-    ...(options.azhenFinanceTools ?? []).filter(tool => !knowledgeToolBlocked(options.settings, tool.name)),
-    ...options.resources.mcpTools.filter(tool => !knowledgeToolBlocked(options.settings, tool.name)),
-    createReadSkillTool(options.resources.skills),
-    createReadSkillFileTool(options.app, options.resources.skills),
-    ...createSkillLoadTools(options.resources.skills, options.skillLoadRegistry),
-    ...(options.skillScaffolder ? [createCreateSkillTool(options.skillScaffolder)] : []),
+    ...(options.azhenFinanceTools ?? []),
+    ...options.resources.mcpTools.filter(t => allowsBusinessTool(options.settings, t.name)),
+    createReadSkillTool(options.resources.skills, options.resources.cloudSkills),
+    createReadSkillFileTool(options.app, options.resources.skills, options.resources.cloudSkills),
+    ...createSkillLoadTools(options.resources.skills, options.skillLoadRegistry, options.resources.cloudSkills),
     ...(options.subagentTool ? [options.subagentTool] : []),
   ];
   const budgeted = applyToolBudget({
@@ -307,20 +314,4 @@ export function buildAgentParentTools(options: {
     contextWindow: options.contextWindow,
   });
   return { tools: budgeted.tools, toolBudget: budgeted.snapshot };
-}
-
-async function loadRuntimeSkills(
-  app: App,
-  settings: AgenticChatSettings,
-  plugins: LoadedPlugin[],
-): Promise<Skill[]> {
-  // One skill concept, one parser: plugin skills plus built-ins, merged by
-  // name with vault-loaded plugin skills first (kept-first map), so plugins
-  // can shadow built-ins of the same name.
-  const pluginSkills = plugins.filter((plugin) => plugin.enabled).flatMap((plugin) => plugin.skills);
-  const byName = new Map<string, Skill>();
-  for (const skill of [...pluginSkills, ...builtinSkills(settings.web.enabled)]) {
-    if (!byName.has(skill.name)) byName.set(skill.name, skill);
-  }
-  return [...byName.values()].map(skill => adaptKnowledgeStorage(skill, settings.knowledgeMode));
 }

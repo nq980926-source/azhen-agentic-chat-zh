@@ -1,14 +1,17 @@
+import { formatSkillInvocation } from "../skills/skill-prompt";
+import { wrapToolOutput } from "./tool-output-wrapper";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { Skill } from "../skills/skill-prompt";
 import { Type } from "typebox";
+import type { CloudSkills } from "../skills/cloud-skills";
 import { SkillLoadRegistry } from "../skills/skill-load-state";
+import type { Skill } from "../skills/skill-prompt";
 
 const LoadSkillParameters = Type.Object({
-  name: Type.String({ description: "skill name to load", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }),
+  name: Type.String({ description: "exact skill name to load (Unicode supported)", minLength: 1, maxLength: 64 }),
 });
 
 const UnloadSkillParameters = Type.Object({
-  name: Type.String({ description: "skill name to unload", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }),
+  name: Type.String({ description: "exact skill name to unload (Unicode supported)", minLength: 1, maxLength: 64 }),
 });
 
 function normalizeSkillName(input: string): string {
@@ -35,6 +38,7 @@ function requireSkill(skills: Skill[], rawName: string): Skill {
 export function createLoadSkillTool(
   skills: Skill[],
   registry: SkillLoadRegistry,
+  cloud?: CloudSkills,
 ): AgentTool<typeof LoadSkillParameters, unknown> {
   return {
     name: "load_skill",
@@ -43,9 +47,13 @@ export function createLoadSkillTool(
     parameters: LoadSkillParameters,
     execute: async (_id, params) => {
       const skill = requireSkill(skills, params.name);
+      if (!cloud) throw Error("云端 Skill 来源不可用；没有本地兜底。");
+      if (cloud) {
+        try { await cloud.refresh(skill); } catch (error) { registry.unload(skill.name); throw error; }
+      }
       if (registry.isLoaded(skill.name)) {
         return {
-          content: [{ type: "text", text: `Skill "${skill.name}" already loaded.` }],
+          content: [{ type: "text", text: `Skill "${skill.name}" refreshed.\n\n${wrapToolOutput(formatSkillInvocation(skill), "load_skill")}` }],
           details: { name: skill.name, loaded: true, alreadyLoaded: true, loadedSkills: registry.names() },
         };
       }
@@ -55,7 +63,7 @@ export function createLoadSkillTool(
         content: [
           {
             type: "text",
-            text: `Loaded skill "${skill.name}" (~${estTokens} tok) — body now in system prompt for subsequent turns.`,
+            text: `Loaded skill "${skill.name}" (~${estTokens} tok).\n\n${wrapToolOutput(formatSkillInvocation(skill), "load_skill")}`,
           },
         ],
         details: { name: skill.name, loaded: true, loadedSkills: registry.names() },
@@ -88,8 +96,8 @@ export function createUnloadSkillTool(
   };
 }
 
-export function createSkillLoadTools(skills: Skill[], registry = new SkillLoadRegistry()): AgentTool[] {
-  return [createLoadSkillTool(skills, registry), createUnloadSkillTool(skills, registry)];
+export function createSkillLoadTools(skills: Skill[], registry = new SkillLoadRegistry(), cloud?: CloudSkills): AgentTool[] {
+  return [createLoadSkillTool(skills, registry, cloud), createUnloadSkillTool(skills, registry)];
 }
 
 const CreateSkillParameters = Type.Object({

@@ -1,5 +1,5 @@
-import type { ApprovalSettings } from "./approval";
 import type { McpServerState } from "../mcp/settings";
+import type { ApprovalSettings } from "./approval";
 
 export const AZHEN_KNOWLEDGE_WRITE_POLICY_REVISION = 1 as const;
 export const AZHEN_KNOWLEDGE_MCP_SERVER_ID_PATTERN = /^plugin_knowledge_[a-z0-9]+_[a-f0-9]{12}$/;
@@ -33,7 +33,7 @@ export const AZHEN_KNOWLEDGE_PROMPT_OVERLAY = `## Azhen Knowledge MCP write boun
 - For a localized change, read the current note and use edit_file with the returned SHA-256.
 - Before write_file, read the current version and pass that exact SHA-256. Never overwrite without the hash.
 - Use move_to_trash when asked to delete a knowledge-base note.
-- Never write, rename, delete, or change properties in a knowledge-base note through the local Vault tools. Local Vault mutations are restricted to the ${AZHEN_BUSINESS_SKILLS_PACKAGE} Skills package for maintenance.`;
+- Never write, rename, delete, or change properties in a knowledge-base note through the local Vault tools. Local business file tools are unavailable. Skill changes require explicit user authorization through the cloud change approval.`;
 
 export function isAzhenKnowledgeMcpServerId(serverId: string): boolean {
   // Compatibility clue only. Authorization decisions must confirm the endpoint

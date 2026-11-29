@@ -1,15 +1,15 @@
-import { describe, expect, it } from "vitest";
-import type { App } from "obsidian";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage,Model } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
+import type { App } from "obsidian";
+import { describe,expect,it } from "vitest";
 import { AgentService } from "../src/agent/agent-service";
+import { type ApprovalPolicy,type ApprovalSettings } from "../src/agent/approval";
+import { resolveModePolicy,type AgentMode } from "../src/agent/modes";
 import type { UserApprovalChoice } from "../src/agent/tool-call-controller";
-import { type ApprovalPolicy, type ApprovalSettings } from "../src/agent/approval";
-import { type AgentMode, resolveModePolicy } from "../src/agent/modes";
 import { resolveWorkingDirPolicy } from "../src/agent/working-dir";
 import { ObsidianSessionManager } from "../src/session/session-manager";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
 import { MemoryAdapter } from "./helpers/memory-adapter";
 
 /**
@@ -158,19 +158,6 @@ function makeService(
 }
 
 describe("approval matrix: end-to-end cross-checks through gateToolCall", () => {
-  it("safe + perTool allow on write + out-of-scope target still prompts (boundary beats perTool allow)", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "c1", name: "write", arguments: { path: "Other/x.md", content: "hi" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "ok" }], stopReason: "stop" },
-    ]);
-    const { service, confirmCalls } = makeService(streamFn, {
-      mode: "safe",
-      approval: { mutating: "ask", perTool: { write: "allow" }, workingDirs: ["Notes"] },
-      // confirm() returns false, yet the call was gated to ask because of the boundary.
-    }, async () => ({ approved: false, remember: false }));
-    await service.sendPrompt("write outside");
-    expect(confirmCalls.count).toBe(1);
-  });
 
   it("yolo + working set + out-of-scope mutating call auto-runs (boundary skipped entirely)", async () => {
     const streamFn = scriptedStreamFn([
@@ -287,33 +274,5 @@ describe("subagent dispatch matrix (gateSubagentDispatch × dispatchCanMutate ×
     expect(confirmCalls.count).toBe(0);
     expect(toolResult(service)?.isError).toBe(false);
     expect(toolResult(service)?.text).toContain("found scoped notes");
-  });
-
-  it("safe + working set: an explorer child read outside the working set is gated at the child call", async () => {
-    const streamFn = scriptedStreamFn([
-      dispatch("explorer"),
-      {
-        content: [
-          {
-            type: "toolCall",
-            id: "child-read",
-            name: "read",
-            arguments: { path: "Other/x.md" },
-          } as AssistantMessage["content"][number],
-        ],
-        stopReason: "toolUse" as const,
-      },
-      childReply("child saw the denial"),
-      parentFollowup("done"),
-    ]);
-    const { service, confirmCalls } = makeService(streamFn, {
-      mode: "safe",
-      approval: { mutating: "allow", perTool: {}, workingDirs: ["Notes"] },
-    }, async () => ({ approved: false, remember: false }));
-
-    await service.sendPrompt("edit outside with a subagent under a working set");
-
-    expect(confirmCalls.count).toBe(1);
-    expect(toolResult(service)?.text).toContain("child saw the denial");
   });
 });

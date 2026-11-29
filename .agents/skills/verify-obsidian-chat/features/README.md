@@ -24,7 +24,7 @@ Each one keeps the same five sections, in this order:
 | [Subagents and context](./subagents-and-context.md) | `/agent`, the `subagent` tool, child status and stop, context serialization and budgets. |
 | [Finance and Charts](./finance-and-charts.md) | Exact ledger parsing, `FinanceFact`, and Charts Markdown rendered inside assistant messages. |
 
-- [Local knowledge mode](./local-knowledge.md)
+- [Cloud-only knowledge and Skills](./cloud-only.md)
 
 ## Shared preconditions
 
@@ -81,5 +81,3 @@ paths must exist in the repository.
   `fast`.
 - The checker cannot judge whether a test asserts the user action. A reviewer
   owns that judgment; a wrong `covered` is still a review finding.
-
-- [Optional private photos](./photos.md)

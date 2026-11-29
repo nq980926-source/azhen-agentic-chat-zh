@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe,expect,it } from "vitest";
+import { replayTextTurn,replayToolCallTurn } from "../src/agent/replay-stream";
 import { parseSessionEntries } from "../src/session/jsonl";
-import { replayTextTurn, replayToolCallTurn } from "../src/agent/replay-stream";
 import { runAgentReplay } from "./helpers/agent-replay";
 
 describe("AgentService replay harness", () => {
@@ -19,7 +19,7 @@ describe("AgentService replay harness", () => {
 
     const toolResult = result.messages.find((message) => message.role === "toolResult");
     expect(toolResult).toMatchObject({ role: "toolResult", toolCallId: "call-1", toolName: "write", isError: true });
-    expect(JSON.stringify(toolResult)).toMatch(/Plan mode is read-only/);
+    expect(JSON.stringify(toolResult)).toMatch(/Tool write not found/);
 
     expect(result.events.map((event) => event.type)).toContain("tool_execution_start");
     expect(result.events.map((event) => event.type)).toContain("tool_execution_end");

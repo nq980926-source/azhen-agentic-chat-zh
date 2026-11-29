@@ -1,16 +1,13 @@
-import { describe, expect, it } from "vitest";
-import type { App } from "obsidian";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream, type Model } from "@earendil-works/pi-ai";
-import { AgentRuntimeResourceState } from "../src/agent/runtime-resource-state";
-import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
+import { createAssistantMessageEventStream,type Model } from "@earendil-works/pi-ai";
+import type { App } from "obsidian";
+import { describe,expect,it } from "vitest";
 import type { AgentRuntimeResources } from "../src/agent/runtime-resources";
+import { AgentSubagentRuntime } from "../src/agent/subagent-runtime";
 import type { AgentRole } from "../src/agent/subagents";
 import type { AgentToolCallController } from "../src/agent/tool-call-controller";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import { ReadMemo } from "../src/vault/read-memo";
+import { DEFAULT_SETTINGS } from "../src/settings";
 import type { WebFetcher } from "../src/tools/web-fetch";
-import { FakeApp } from "./helpers/fake-vault";
 
 const PROFILE: AgentRole = {
   name: "researcher",
@@ -84,15 +81,6 @@ function subagentRuntime(started: () => void): AgentSubagentRuntime {
   });
 }
 
-function resourceState(settings: AgenticChatSettings, app: App): AgentRuntimeResourceState {
-  return new AgentRuntimeResourceState({
-    app,
-    getSettings: () => settings,
-    readMemo: new ReadMemo(),
-    webFetch: noopWebFetch,
-  });
-}
-
 async function waitFor(predicate: () => boolean, label: string): Promise<void> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (predicate()) return;
@@ -130,38 +118,5 @@ describe("multi-instance isolation", () => {
     runtimeB.abortChild("shared-call");
     const secondResult = await second;
     expect(secondResult.details.children[0].status).toBe("aborted");
-  });
-
-  it("keeps loaded skills and clearSessionState per runtime resource state", async () => {
-    const settings = DEFAULT_SETTINGS;
-    const app = new FakeApp() as unknown as App;
-    const stateA = resourceState(settings, app);
-    const stateB = resourceState(settings, app);
-    await stateA.reload();
-    await stateB.reload();
-
-    const [skillA, skillB] = stateA.getSkills();
-    expect(skillA).toBeDefined();
-    expect(skillB).toBeDefined();
-    const markerA = skillA.content.slice(0, 80);
-    const markerB = skillB.content.slice(0, 80);
-
-    const loadA = stateA.buildParentTools(settings).find((tool) => tool.name === "load_skill");
-    const loadB = stateB.buildParentTools(settings).find((tool) => tool.name === "load_skill");
-    expect(loadA).toBeDefined();
-    expect(loadB).toBeDefined();
-    await loadA!.execute("load-a", { name: skillA.name });
-    await loadB!.execute("load-b", { name: skillB.name });
-
-    const promptA = stateA.composeSystemPrompt(settings, "model");
-    const promptB = stateB.composeSystemPrompt(settings, "model");
-    expect(promptA).toContain(markerA);
-    expect(promptA).not.toContain(markerB);
-    expect(promptB).toContain(markerB);
-    expect(promptB).not.toContain(markerA);
-
-    stateA.clearSessionState();
-    expect(stateA.composeSystemPrompt(settings, "model")).not.toContain(markerA);
-    expect(stateB.composeSystemPrompt(settings, "model")).toContain(markerB);
   });
 });

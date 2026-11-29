@@ -1,24 +1,22 @@
-import { knowledgeFetchBlocked, knowledgeModeOverlay } from "./knowledge-mode";
-import type { App } from "obsidian";
-import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import { Agent,type AgentTool,type StreamFn } from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
+import type { App } from "obsidian";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
-import { activeModelConfig, apiKeyForProvider } from "../settings";
-import type { AgenticChatSettings } from "../settings";
-import { buildModel, type ModelConfig } from "../llm/models";
-import { MUTATING_TOOLS } from "../tools/tool-contracts";
-import { createReadSkillFileTool, createReadSkillTool } from "../tools/read-skill-tool";
-import { createVaultTools } from "../tools/vault-tools";
-import { createSubagentTool, SubagentRegistry } from "../tools/subagent-tool";
-import { createWebTools } from "../tools/web-tools";
-import type { WebFetcher } from "../tools/web-fetch";
 import { createToolArtifactTools } from "../artifacts/tool-artifact-tools";
-import { ReadMemo } from "../vault/read-memo";
+import { buildModel,type ModelConfig } from "../llm/models";
+import type { AgenticChatSettings } from "../settings";
+import { activeModelConfig,apiKeyForProvider } from "../settings";
+import { createReadSkillFileTool,createReadSkillTool } from "../tools/read-skill-tool";
+import { createSubagentTool,SubagentRegistry } from "../tools/subagent-tool";
+import { MUTATING_TOOLS } from "../tools/tool-contracts";
+import type { WebFetcher } from "../tools/web-fetch";
+import { createWebTools } from "../tools/web-tools";
+import { isKnowledgeRead } from "./cloud-boundary";
 import { resolveModePolicy } from "./modes";
+import { buildRuntimeDateContext } from "./runtime-date-context";
 import type { AgentRuntimeResources } from "./runtime-resources";
 import type { AgentRole } from "./subagents";
-import { buildRuntimeDateContext } from "./runtime-date-context";
-import type { AfterToolCallContext, AgentToolCallController, BeforeToolCallContext } from "./tool-call-controller";
+import type { AfterToolCallContext,AgentToolCallController,BeforeToolCallContext } from "./tool-call-controller";
 
 export interface SubagentRuntimeOptions {
   app: App;
@@ -77,26 +75,27 @@ export class AgentSubagentRuntime {
 
   createChildAgent(profile: AgentRole): Agent {
     const settings = this.getSettings();
-    const scope = settings.knowledgeMode;
     const readOnly = settings.mode === "plan";
     const childNamespace = this.nextChildNamespace();
     // Strip tools the user explicitly denied before the child is created.
     // Allowed child calls still flow through the parent tool-call controller.
     const skills = this.getResources().skills;
     const childTools = [
-      ...createVaultTools(this.app, this.getResources().ignoreMatcher, new ReadMemo(), { enforcePhysicalBoundary: true, canExecute: () => this.getSettings().knowledgeMode === scope }),
-      ...createWebTools(settings.web, this.webFetch, this.artifactStore, url => !knowledgeFetchBlocked(this.getSettings(), url)),
+      ...this.getResources().mcpTools.filter(t => isKnowledgeRead(settings, t.name)),
+      ...createWebTools(settings.web, this.webFetch, this.artifactStore, url => /^https?:\/\//i.test(url)),
       ...createToolArtifactTools(this.artifactStore),
-      createReadSkillTool(skills),
-      createReadSkillFileTool(this.app, skills),
+      createReadSkillTool(skills, this.getResources().cloudSkills),
+      createReadSkillFileTool(this.app, skills, this.getResources().cloudSkills),
     ].filter(
-      (tool) => resolveModePolicy(settings.mode, settings.approval, tool.name).policy !== "deny",
+      (tool) => resolveModePolicy(settings.mode === "plan" && isKnowledgeRead(settings, tool.name) ? "safe" : settings.mode, settings.approval, tool.name).policy !== "deny",
     );
-    const tools = filterChildTools(childTools, profile.toolAllowlist ?? [], readOnly);
+    const requested = profile.toolAllowlist ?? [];
+    const allowlist = requested.includes("knowledge_read") ? [...requested, ...childTools.filter(t => isKnowledgeRead(settings, t.name)).map(t => t.name)] : requested;
+    const tools = filterChildTools(childTools, allowlist, readOnly);
     return new Agent({
       streamFn: this.buildStreamFn(),
       initialState: {
-        systemPrompt: `${profile.systemPrompt.trim()}\n\n${buildRuntimeDateContext()}\n\n${knowledgeModeOverlay(settings.knowledgeMode)}`,
+        systemPrompt: `${profile.systemPrompt.trim()}\n\n${buildRuntimeDateContext()}\n\nBusiness files and Skills use Knowledge MCP only. Local business files are unavailable.`,
         model: buildModel(childModelConfig(settings, profile.model)),
         thinkingLevel: settings.thinkingLevel,
         tools,
@@ -138,7 +137,7 @@ export function filterChildTools(tools: AgentTool[], allowlist: string[], readOn
       : tools.filter((tool) => !MUTATING_TOOLS.has(tool.name));
   if (normalized.length > 0 && allowed.length === 0) {
     console.warn(
-      `Agentic chat: subagent allowlist [${allowlist.join(", ")}] matched no tools — falling back to read-only vault tools.`,
+      `Agentic chat: subagent allowlist [${allowlist.join(", ")}] matched no tools — falling back to available read-only cloud tools.`,
     );
     allowed = tools.filter((tool) => !MUTATING_TOOLS.has(tool.name));
   }

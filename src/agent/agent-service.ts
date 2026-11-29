@@ -1,80 +1,78 @@
-import { TFile, Notice, type App, type EventRef } from "obsidian";
 import {
-  type Agent,
-  type AgentEvent,
-  type AgentMessage,
-  type StreamFn,
-  type ThinkingLevel,
+type Agent,
+type AgentEvent,
+type AgentMessage,
+type StreamFn,
+type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import { createPhotoTool } from "../photos/tool";
-import type { Skill } from "../skills/skill-prompt";
-import { type AssistantMessage, type ImageContent, type Usage, type UserMessage } from "@earendil-works/pi-ai";
-import type { AgenticChatSettings } from "../settings";
-import { activeModelId, apiKeyForProvider } from "../settings";
+import { type AssistantMessage,type ImageContent,type Usage,type UserMessage } from "@earendil-works/pi-ai";
+import { Notice,TFile,type App,type EventRef } from "obsidian";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
+import { createDynamicProxiedFetcher } from "../mcp/fetcher";
 import { effectiveProxy } from "../network/proxy";
-import { createObsidianFetcher, type WebFetcher } from "../tools/web-fetch";
+import { AgentObservabilityRuntime } from "../observability/agent-observability";
+import { type ObsidianSessionManager,type SessionDefaults,type SessionInfo } from "../session/session-manager";
+import type { AgenticChatSettings } from "../settings";
+import { activeModelId,apiKeyForProvider } from "../settings";
+import type { Skill } from "../skills/skill-prompt";
 import type { AskUserHandler } from "../tools/ask-user-tool";
 import type { SkillScaffolder } from "../tools/skill-tools";
-import { createDynamicProxiedFetcher } from "../mcp/fetcher";
-import { AgentObservabilityRuntime } from "../observability/agent-observability";
-import { type ObsidianSessionManager, type SessionDefaults, type SessionInfo } from "../session/session-manager";
-import { type AgentRole } from "./subagents";
+import { createObsidianFetcher,type WebFetcher } from "../tools/web-fetch";
+import { AgentActionAuditRecorder } from "./action-audit-log";
+import { AgentActiveSessionRuntime } from "./active-session-runtime";
 import { handleAgentRuntimeEvent } from "./agent-event-handler";
+import { resolveSkillCommand } from "./command-dispatcher";
+import { AgentCommandInvocationRuntime } from "./command-invocation";
+import { estimateContextUsage } from "./compaction";
+import { maybeCompactAgentTranscript } from "./compaction-orchestrator";
+import { AgentCompactionRuntime,type AgentCompactionRunResult,type SummarizeFn } from "./compaction-runtime";
+import { conversationMessages } from "./conversation-messages";
 import type { RequestCostEstimate } from "./cost";
 import {
-  agentCompactionCount,
-  agentContextFraction,
-  agentNextCostEstimate,
-  agentSessionUsage,
-  agentSupportsImages,
-} from "./service-readouts";
-import { normalizeSteeringText, spendCapAbortReason, type TurnSteeringMode } from "./turn-control";
-import { AgentTurnConfiguration } from "./turn-configuration";
-import { AgentActiveSessionRuntime } from "./active-session-runtime";
-import { ParentAgentRuntime } from "./parent-agent-runtime";
-import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
-import { AgentSessionLocalState } from "./session-local-state";
-import { AgentToolCallController, type ToolApprovalRequest, type UserApprovalChoice } from "./tool-call-controller";
-import { AgentSessionEventRecorder } from "./session-event-recorder";
-import { AgentActionAuditRecorder } from "./action-audit-log";
+buildRuntimeDiagnostics,
+MAX_RECENT_DIAGNOSTIC_EVENTS,
+summarizeAgentEvent,
+type AgentRuntimeDiagnostics,
+} from "./diagnostics";
 import { AgentFileCheckpointRecorder } from "./file-checkpoints";
-import { AgentSessionActivation } from "./session-activation";
-import { AgentSessionActions } from "./session-actions";
-import { AgentCommandInvocationRuntime } from "./command-invocation";
-import { AgentCompactionRuntime, type AgentCompactionRunResult, type SummarizeFn } from "./compaction-runtime";
-import { maybeCompactAgentTranscript } from "./compaction-orchestrator";
-import { estimateContextUsage } from "./compaction";
-import { conversationMessages } from "./conversation-messages";
-import {
-  AgentServiceListeners,
-  type AgentServiceChangeListener,
-  type AgentServiceEventListener,
-} from "./service-listeners";
-import { AgentStreamRuntime } from "./stream-runtime";
 import { AgentLoopGuard } from "./loop-guard";
+import { AgentParentConfigurationRuntime } from "./parent-agent-configuration";
+import { ParentAgentRuntime } from "./parent-agent-runtime";
+import {
+runPlanTrackerCommand,
+type PlanTrackerCommandResult,
+type PlanTrackerState,
+} from "./plan-tracker";
+import { AgentPromptTurnRuntime,SESSION_CHANGED_MESSAGE,type PromptTurnRun } from "./prompt-turn-runtime";
 import { AgentRuntimeResourceState } from "./runtime-resource-state";
 import type { AgentRuntimeResources } from "./runtime-resources";
+import {
+AgentServiceListeners,
+type AgentServiceChangeListener,
+type AgentServiceEventListener,
+} from "./service-listeners";
+import {
+agentCompactionCount,
+agentContextFraction,
+agentNextCostEstimate,
+agentSessionUsage,
+agentSupportsImages,
+} from "./service-readouts";
+import { AgentSessionActions } from "./session-actions";
+import { AgentSessionActivation } from "./session-activation";
+import { AgentSessionEventRecorder } from "./session-event-recorder";
+import { AgentSessionLocalState } from "./session-local-state";
+import { AgentStreamRuntime } from "./stream-runtime";
 import { AgentSubagentRuntime } from "./subagent-runtime";
-import { AgentPromptTurnRuntime, SESSION_CHANGED_MESSAGE, type PromptTurnRun } from "./prompt-turn-runtime";
-import {
-  buildRuntimeDiagnostics,
-  MAX_RECENT_DIAGNOSTIC_EVENTS,
-  summarizeAgentEvent,
-  type AgentRuntimeDiagnostics,
-} from "./diagnostics";
-import {
-  runPlanTrackerCommand,
-  type PlanTrackerCommandResult,
-  type PlanTrackerState,
-} from "./plan-tracker";
+import { type AgentRole } from "./subagents";
+import { AgentToolCallController,type ToolApprovalRequest,type UserApprovalChoice } from "./tool-call-controller";
+import { AgentTurnConfiguration } from "./turn-configuration";
+import { normalizeSteeringText,spendCapAbortReason,type TurnSteeringMode } from "./turn-control";
 export type { ToolApprovalRequest } from "./tool-call-controller";
 
 export type { SummarizeFn } from "./compaction-runtime";
 
 export interface AgentServiceOptions {
-  photoSave?: import("../photos/tool").SavePhotos;
-  knowledgeTransitionActive?: () => boolean;
   app: App;
   getSettings: () => AgenticChatSettings;
   sessionManager: ObsidianSessionManager;
@@ -201,15 +199,6 @@ export class AgentService {
     });
     this.runtimeResources = new AgentRuntimeResourceState({
       app: this.app,
-      photoTools: () => options.photoSave && this.getSettings().photos?.enabled && this.getSettings().knowledgeMode === "local"
-        ? [createPhotoTool(
-            options.photoSave,
-            () => this.getMessages(),
-            () => this.sessions.info?.id ?? this.getSessionToken(),
-            () => this.getSessionToken(),
-            () => this.getSettings().knowledgeMode === "local" && this.getSettings().mode !== "plan" && !options.knowledgeTransitionActive?.(),
-          )]
-        : [],
       getSettings: this.getSettings,
       readMemo: this.sessionState.readMemo,
       webFetch: this.webFetch,
@@ -286,13 +275,11 @@ export class AgentService {
       afterDelete: () => this.cleanupArtifactsAfterSessionDelete(),
     });
     this.promptTurns = new AgentPromptTurnRuntime({
-      startBlockReason: () => options.knowledgeTransitionActive?.() ? "知识库正在切换，请稍后发送。" : undefined,
       requireAgent: () => this.requireAgent(),
       getSettings: this.getSettings,
       hasApiKey: () => this.hasApiKey(),
       getSessionCostUsd: () => this.getSessionUsage().cost?.total ?? 0,
       refreshConfiguration: async () => {
-        if (options.knowledgeTransitionActive?.()) throw new Error("知识库正在切换，请稍后发送。");
         await this.parentConfiguration.refresh(this.parentAgent);
       },
       maybeCompact: () => this.maybeCompact(),
@@ -600,7 +587,15 @@ export class AgentService {
   }
 
   async invokeSkill(name: string, args?: string): Promise<void> {
-    return this.commandInvocations.invokeSkill(name, args);
+    // Build the invocation only inside the run, AFTER fresh cloud resources
+    // have replaced the old index. A failed refresh cannot send old rules.
+    await this.runPrompt(async agent => {
+      const resources = this.runtimeResources.current;
+      if (resources.skillError || !resources.cloudSkills) throw Error(resources.skillError ?? "云端 Skill 不可用。");
+      const plan = resolveSkillCommand(resources, name, args);
+      if (plan.type === "error") throw Error(plan.message);
+      await agent.prompt(plan.prompt);
+    });
   }
 
   private async cleanupArtifactsAfterSessionDelete(): Promise<void> {
@@ -627,13 +622,13 @@ export class AgentService {
    * each surfaces as a diff through the approval gate. `write` is used only to
    * create the file when none exists.
    */
-  async invokeInit(instructions?: string): Promise<void> {
-    return this.commandInvocations.invokeInit(instructions);
+  async invokeInit(_instructions?: string): Promise<void> {
+    this.setError("本地规则初始化已停用。请明确指定需要创建或修改的云端 Skill，并通过云端变更授权执行。");
   }
 
   /** Persist a user-authored standing instruction through the normal tool/approval path. */
-  async invokeInstruction(instruction: string): Promise<void> {
-    return this.commandInvocations.invokeInstruction(instruction);
+  async invokeInstruction(_instruction: string): Promise<void> {
+    this.setError("本地常驻规则写入已停用。请明确指定需要更新的云端 Skill；不会自动写入本地或云端文件。");
   }
 
   /** User-triggered compaction, optionally guided by instructions after `/compact`. */

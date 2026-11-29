@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { rm } from "node:fs/promises";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { MarkdownPreviewRenderer, type App, type DataAdapter } from "obsidian";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
+import { rm } from "node:fs/promises";
+import { MarkdownPreviewRenderer,type App,type DataAdapter } from "obsidian";
+import { afterEach,describe,expect,it } from "vitest";
 import { AgentRuntimeResourceState } from "../src/agent/runtime-resource-state";
-import { ReadMemo } from "../src/vault/read-memo";
-import type { WebFetcher } from "../src/tools/web-fetch";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import type { WebFetcher } from "../src/tools/web-fetch";
+import { ReadMemo } from "../src/vault/read-memo";
 import { FakeApp } from "./helpers/fake-vault";
 
 function fakeAdapter(files: Record<string, string>): DataAdapter {
@@ -98,9 +98,9 @@ describe("AgentRuntimeResourceState", () => {
 
     await state.reload();
 
-    expect(state.getSkills().map((skill) => skill.name)).toContain("deep-research");
+    expect(state.getSkills().map((skill) => skill.name)).not.toContain("deep-research");
     expect(state.getProfiles().map((profile) => profile.name).sort()).toEqual(["explorer"]);
-    expect(state.current.instructionsOverlay).toContain("# Vault instructions");
+    expect(state.current.instructionsOverlay).not.toContain("# Vault instructions");
     expect(state.isPathIgnored("Private/secret.md")).toBe(true);
     expect(state.isPathIgnored("Notes/public.md")).toBe(false);
   });
@@ -117,9 +117,9 @@ describe("AgentRuntimeResourceState", () => {
 
     expect(prompt).toContain('Identity: you are the "agentic-chat" Obsidian plugin.');
     expect(prompt).toContain('model "test/model"');
-    expect(prompt).toContain("## Project instructions");
+    expect(prompt).not.toContain("## Project instructions");
     expect(prompt).toContain("## Subagents");
-    expect(prompt).toContain("deep-research");
+    expect(prompt).not.toContain("deep-research");
     expect(prompt).toContain("read-only");
   });
 
@@ -135,7 +135,7 @@ describe("AgentRuntimeResourceState", () => {
       .buildParentTools(settings({ web: { enabled: true } }), subagentTool)
       .map((tool) => tool.name);
 
-    expect(toolNames).toEqual(expect.arrayContaining(["read", "vault_inspect", "write", "web_search", "fetch_url", "subagent"]));
+    expect(toolNames).toEqual(expect.arrayContaining(["read_skill", "read_skill_file", "web_search", "fetch_url", "subagent"]));
   });
 
 
@@ -149,7 +149,7 @@ describe("AgentRuntimeResourceState", () => {
       .buildParentTools(currentSettings, subagentTool, { contextWindow: 1_000 })
       .map((tool) => tool.name);
 
-    expect(dropped).toEqual(expect.arrayContaining(["read", "vault_inspect", "write"]));
+    expect(dropped).toEqual(expect.arrayContaining(["read_skill", "read_skill_file"]));
     expect(dropped).not.toContain("web_search");
     expect(dropped).not.toContain("fetch_url");
     expect(dropped).not.toContain("subagent");
@@ -186,8 +186,8 @@ describe("live presentation capabilities", () => {
     const on = state.composeSystemPrompt(current, "model");
     expect(on).toContain("Available Charts formats: chart YAML; advanced-chart JSON.");
     expect(on.startsWith("User custom instructions")).toBe(true);
-    expect(on).toContain("deep-research");
-    expect(on).toContain("## Project instructions");
+    expect(on).not.toContain("deep-research");
+    expect(on).not.toContain("## Project instructions");
     host.enabledPlugins.clear();
     expect(state.composeSystemPrompt(current, "model")).toContain("Charts rendering is unavailable or unconfirmed");
     host.enabledPlugins.add("obsidian-charts");

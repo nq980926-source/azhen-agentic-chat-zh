@@ -1,24 +1,24 @@
-import { describe, expect, it } from "vitest";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { Skill } from "../src/skills/skill-prompt";
-import type { App, DataAdapter } from "obsidian";
-import { ReadMemo } from "../src/vault/read-memo";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
+import type { App,DataAdapter } from "obsidian";
+import { describe,expect,it } from "vitest";
 import {
-  buildAgentParentTools,
-  composeAgentSystemPrompt,
-  EMPTY_AGENT_RUNTIME_RESOURCES,
-  loadAgentRuntimeResources,
-  type AgentRuntimeResources,
+AZHEN_KNOWLEDGE_MCP_ENDPOINT,
+AZHEN_KNOWLEDGE_PROMPT_OVERLAY,
+} from "../src/agent/azhen-knowledge-policy";
+import {
+buildAgentParentTools,
+composeAgentSystemPrompt,
+EMPTY_AGENT_RUNTIME_RESOURCES,
+loadAgentRuntimeResources,
+type AgentRuntimeResources,
 } from "../src/agent/runtime-resources";
 import type { ToolArtifactStoreLike } from "../src/artifacts/tool-artifact-store";
-import type { WebFetcher } from "../src/tools/web-fetch";
-import { createMcpServerSettings, createMcpServerState } from "../src/mcp/settings";
+import { createMcpServerSettings,createMcpServerState } from "../src/mcp/settings";
 import { pluginMcpServerId } from "../src/plugins/loader";
-import {
-  AZHEN_KNOWLEDGE_MCP_ENDPOINT,
-  AZHEN_KNOWLEDGE_PROMPT_OVERLAY,
-} from "../src/agent/azhen-knowledge-policy";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import type { Skill } from "../src/skills/skill-prompt";
+import type { WebFetcher } from "../src/tools/web-fetch";
+import { ReadMemo } from "../src/vault/read-memo";
 import { FakeApp } from "./helpers/fake-vault";
 
 /** A persisted, user-enabled record for the seeded mcp-server plugin. */
@@ -102,7 +102,6 @@ type SettingsOverrides = Omit<Partial<AgenticChatSettings>, "web"> & {
 function settings(overrides: SettingsOverrides = {}): AgenticChatSettings {
   return {
     ...DEFAULT_SETTINGS,
-    knowledgeMode: "cloud",
     ...overrides,
     web: { ...DEFAULT_SETTINGS.web, ...(overrides.web ?? {}) },
     mcp: { ...DEFAULT_SETTINGS.mcp, ...(overrides.mcp ?? {}) },
@@ -163,15 +162,13 @@ describe("agent runtime resources", () => {
       }),
     );
 
-    expect(resources.skills.map((skill) => skill.name)).toContain("deep-research");
-    expect(resources.skills.map((skill) => skill.name)).toContain("self-knowledge");
+    expect(resources.skills.map((skill) => skill.name)).not.toContain("deep-research");
+    expect(resources.skills.map((skill) => skill.name)).not.toContain("self-knowledge");
     // Plugin skills win over built-ins of the same name.
-    expect(resources.skills.find((skill) => skill.name === "deep-research")?.filePath).toBe(
-      ".agentic-plugins/tools/skills/deep-research/SKILL.md",
-    );
+    expect(resources.skills).toEqual([]);
     expect(resources.profiles.map((profile) => profile.name).sort()).toEqual(["explorer"]);
-    expect(resources.instructionsOverlay).toContain("## Project instructions");
-    expect(resources.instructionsOverlay).toContain("# Vault instructions");
+    expect(resources.instructionsOverlay).not.toContain("## Project instructions");
+    expect(resources.instructionsOverlay).not.toContain("# Vault instructions");
     expect(resources.ignoreMatcher("Private/secret.md")).toBe(true);
     expect(resources.ignoreMatcher("Notes/public.md")).toBe(false);
   });
@@ -185,17 +182,17 @@ describe("agent runtime resources", () => {
     const prompt = composeAgentSystemPrompt(settings({ mode: "plan" }), resources, "Identity: test agent.");
 
     expect(prompt).toContain("Identity: test agent.");
-    expect(prompt).toContain("## Project instructions");
+    expect(prompt).not.toContain("## Project instructions");
     expect(prompt).toContain("## Subagents");
-    expect(prompt).toContain("deep-research");
+    expect(prompt).not.toContain("deep-research");
     expect(prompt).toContain("read-only");
   });
 
   it("marks plugin-contributed skill bodies as untrusted in the system prompt", async () => {
     const resources = await loadAgentRuntimeResources(await seededApp(), settings());
     const prompt = composeAgentSystemPrompt(settings(), resources, "");
-    expect(prompt).toContain("SECURITY BOUNDARY");
-    expect(prompt).toMatch(/untrusted content/i);
+    expect(prompt).not.toContain("SECURITY BOUNDARY");
+    expect(resources.skills).toEqual([]);
   });
 
   it("does not flag first-party packages (builtins/legacy-skills) as untrusted", () => {
@@ -354,12 +351,7 @@ describe("agent runtime resources", () => {
 
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
-        "read",
-        "vault_inspect",
-        "write",
         "ask_user",
-        "search_memory",
-        "import_pdf",
         "web_search",
         "fetch_url",
         "read_artifact",

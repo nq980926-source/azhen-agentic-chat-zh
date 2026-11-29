@@ -1,3 +1,4 @@
+<!-- Cloud-only release: local/built-in Skill and creation rows below are historical; current proof is cloud-only.md. -->
 # Commands and skills
 
 ## Sub-features
@@ -75,26 +76,26 @@ await $(".agentic-chat-info").waitForExist();
 | `/semantic-index` | `src/ui/commands.ts:34` | `test/semantic-index-workflow-controller.test.ts:85` (workflow unit) | `partial` |
 | Repair a stale semantic index on read | `src/retrieval/semantic-index.ts:200` | `test/semantic-index.test.ts:90` | `partial` |
 | One semantic index writer across tabs | `src/ui/semantic-index-workflow-controller.ts:119` | `test/semantic-index-workflow-controller.test.ts:168` | `partial` |
-| `/doctor` | `src/ui/commands.ts:35` | `test/runtime-diagnostics.test.ts:13` (diagnostics only) | `partial` |
+| `/doctor` | `src/ui/commands.ts:35` | `test/runtime-diagnostics.test.ts:1` (diagnostics only) | `partial` |
 | `/add-dir` | `src/ui/commands.ts:37` | `test/working-directory-workflow-controller.test.ts:69` (unit only) | `partial` |
 | `/agent` | `src/ui/commands.ts:51` | `test/command-dispatcher.test.ts:54` (unit only) | `partial` |
 | `/skill <name>` | `src/ui/commands.ts:50` | `test/e2e/specs/skill-chip.e2e.ts:22` | `covered` |
-| `/skill` with no name (picker) | `src/ui/chat-view.ts:1838` | no committed check | `NONE` |
-| Bare `/<skill-name>` | `src/ui/chat-view.ts:1847` | `test/commands.test.ts:81` (parse only) | `partial` |
+| `/skill` with no name (picker) | `src/ui/chat-view.ts:1` | no committed check | `NONE` |
+| Bare `/<skill-name>` | `src/ui/chat-view.ts:1` | `test/commands.test.ts:81` (parse only) | `partial` |
 | Hidden `/project` redirect | `src/ui/commands.ts:55` | no committed check | `NONE` |
-| `/template` as a command | `src/ui/chat-view.ts:1619` | no handler; the word falls through to the model | `unreachable` |
+| `/template` as a command | `src/ui/chat-view.ts:1` | no handler; the word falls through to the model | `unreachable` |
 | `/template <partial>` skill autocomplete | `src/ui/autocomplete.ts:77` | `test/autocomplete.test.ts:42` (unit only) | `partial` |
-| Autocomplete menu for commands | `src/ui/chat-view.ts:965` | `test/e2e/specs/autocomplete-dropup.e2e.ts:34` | `covered` |
+| Autocomplete menu for commands | `src/ui/chat-view.ts:1` | `test/e2e/specs/autocomplete-dropup.e2e.ts:34` | `covered` |
 | Autocomplete keyboard keys | `src/ui/autocomplete-menu.ts:108` | no committed check | `NONE` |
 | Built-in skills are available | `src/skills/builtin-skills.ts:202` | `test/builtin-skills.test.ts:4` (catalog only) | `partial` |
-| Plugin skills load with built-ins | `src/agent/runtime-resources.ts:83` | `test/runtime-resources.test.ts:127` (unit only) | `partial` |
-| `read_skill` | `src/tools/read-skill-tool.ts:37` | `test/read-skill-tool.test.ts:5` (unit only) | `partial` |
-| `read_skill_file` | `src/tools/read-skill-tool.ts:71` | no committed check | `NONE` |
-| `load_skill` | `src/tools/skill-tools.ts:35` | no committed check | `NONE` |
-| `unload_skill` | `src/tools/skill-tools.ts:68` | no committed check | `NONE` |
-| `create_skill` | `src/tools/skill-tools.ts:124` | `test/skill-create-tool.test.ts:21` (unit only) | `partial` |
+| Plugin skills load with built-ins | `src/agent/runtime-resources.ts:1` | `test/runtime-resources.test.ts:1` (unit only) | `partial` |
+| `read_skill` | `src/tools/read-skill-tool.ts:1` | `test/read-skill-tool.test.ts:1` (unit only) | `partial` |
+| `read_skill_file` | `src/tools/read-skill-tool.ts:1` | no committed check | `NONE` |
+| `load_skill` | `src/tools/skill-tools.ts:1` | no committed check | `NONE` |
+| `unload_skill` | `src/tools/skill-tools.ts:1` | no committed check | `NONE` |
+| `create_skill` | `src/tools/skill-tools.ts:1` | `test/skill-create-tool.test.ts:1` (unit only) | `partial` |
 | New skill modal | `src/ui/new-skill-modal.ts:35` | no committed check | `NONE` |
-| Repair built-ins | `src/settings.ts:2084` | no committed check | `NONE` |
+| Repair built-ins | `src/settings.ts:1` | no committed check | `NONE` |
 | Unregistered compat tools (`ls`, `search`, `find`, `grep`, `get_active_note`, `get_backlinks`, `get_links`, `local_graph`, `get_properties`) | `src/tools/vault-tools.ts:68` | no production caller passes `surface: "compat"`; the default surface filters these out at `src/tools/tool-contracts.ts:305` | `unreachable` |
 
 ## Gotchas

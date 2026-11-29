@@ -1,0 +1,27 @@
+# Cloud-only knowledge and Skills
+
+## Sub-features
+
+Knowledge MCP is the sole business knowledge and Skill source. Local file tools, local Skill creation/import/migration, local/cloud switching and COS functionality are retired. User-selected images, pasted text, internal sessions and image-store behavior remain.
+
+## How to get to it (user view)
+
+Open chat, start a new conversation, use /skill or read_skill/load_skill/unload_skill/read_skill_file. Settings Agent shows cloud-only scope; Resources retains MCP package configuration without New skill or Repair built-ins. All cloud mutations require fresh explicit authorization, including opaque commits and moves/restores.
+
+## Driving it with the probe harness
+
+Run the isolated Obsidian cloud-only e2e spec. It uses no production cloud access or user data. Mock HTTP tests exercise the production MCP client and AgentService, including fresh slash invocation after a failed cloud read.
+
+## Proof
+
+| entry point | source | proof | status |
+|---|---|---|---|
+| Parent and child file boundary, cloud Plan reads | `src/agent/cloud-boundary.ts:1` | `test/cloud-authorization.test.ts:1` | `partial` |
+| Index, body, references, hashes and path confinement | `src/skills/cloud-skills.ts:1` | `test/cloud-skills.test.ts:1` | `partial` |
+| New conversation and /skill freshness | `src/agent/agent-service.ts:1` | `test/cloud-runtime.test.ts:1` | `partial` |
+| Settings and ordinary chat with no cloud | `src/settings.ts:1` | `test/e2e/specs/cloud-only.e2e.ts:1` | `covered` |
+| Images preserved | `src/session/image-store.ts:1` | `test/session-images.test.ts:1` | `partial` |
+
+## Gotchas
+
+Last verified: 2026-11-29. E2E uses isolated desktop/mobile emulation, not a physical Android device. Mock tests do not establish that production Skill files exist. No local or expired Skill fallback. Historic azhen-photo references remain text without the former special renderer. Per-tool allow and YOLO never bypass fresh cloud mutation consent.

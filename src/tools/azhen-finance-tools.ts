@@ -1,21 +1,21 @@
+import type { AgentMessage,AgentTool } from "@earendil-works/pi-agent-core";
 import type { App } from "obsidian";
-import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
-import type { AgenticChatSettings } from "../settings";
+import {
+hasEnabledAzhenKnowledgeMcp,
+isAzhenKnowledgeMcpEndpoint,
+} from "../agent/azhen-knowledge-policy";
 import type { ToolArtifactStoreLike } from "../artifacts/tool-artifact-store";
 import {
-  buildFinanceFactFromSources,
-  financeFactMarkdown,
-  financeMonthsInRange,
-  normalizeFinanceDate,
-  sealFinanceFact,
-  sha256Hex,
-  type FinanceFact,
+buildFinanceFactFromSources,
+financeFactMarkdown,
+financeMonthsInRange,
+normalizeFinanceDate,
+sealFinanceFact,
+sha256Hex,
+type FinanceFact,
 } from "../finance/azhen-finance";
-import {
-  hasEnabledAzhenKnowledgeMcp,
-  isAzhenKnowledgeMcpEndpoint,
-} from "../agent/azhen-knowledge-policy";
+import type { AgenticChatSettings } from "../settings";
 import { unwrapToolOutput } from "./tool-output-wrapper";
 
 export const AZHEN_FINANCE_QUERY_TOOL = "azhen_finance_query";
@@ -65,7 +65,7 @@ interface ReadReceipt {
  * a second MCP client, and never accepts model-supplied totals.
  */
 export function createAzhenFinanceTools(options: AzhenFinanceToolOptions): AgentTool[] {
-  if (options.getSettings().knowledgeMode === "local" || !hasEnabledAzhenKnowledgeMcp(options.getSettings())) return [];
+  if (!hasEnabledAzhenKnowledgeMcp(options.getSettings())) return [];
   const runtime = new AzhenFinanceRuntime(options);
   const query: AgentTool<typeof QuerySchema> = {
     name: AZHEN_FINANCE_QUERY_TOOL,
@@ -161,7 +161,7 @@ export class AzhenFinanceRuntime {
   }
 
   private readTool(): AgentTool {
-    if (this.options.getSettings().knowledgeMode === "local" || !hasEnabledAzhenKnowledgeMcp(this.options.getSettings())) {
+    if (!hasEnabledAzhenKnowledgeMcp(this.options.getSettings())) {
       throw new Error("Knowledge MCP 未配置或未启用。");
     }
     const settings = this.options.getSettings();

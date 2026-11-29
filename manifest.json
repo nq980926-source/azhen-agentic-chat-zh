@@ -1,9 +1,9 @@
 {
   "id": "agentic-chat",
   "name": "Agentic Chat",
-  "version": "0.51.29",
+  "version": "0.51.30-cloud-test.1",
   "minAppVersion": "1.11.4",
-  "description": "Privacy-first agentic AI chat in the sidebar. The agent reads, searches, and edits your vault through visible tool calls, using OpenRouter, Ollama, or OpenAI-compatible gateways.",
+  "description": "Cloud-first AI chat with Tencent Knowledge MCP, cloud Skills, web search and image conversations.",
   "author": "tardigrde",
   "authorUrl": "https://github.com/tardigrde",
   "isDesktopOnly": false

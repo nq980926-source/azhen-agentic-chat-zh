@@ -1,106 +1,97 @@
-import { renderPhotoSettings } from "./photos/settings";
-import { ObsidianSecretStore, switchWebSearchProvider } from "./secrets/secret-store";
-import { App, ButtonComponent, Notice, Platform, PluginSettingTab, Setting, TFile, TFolder, ToggleComponent, type SettingDefinitionItem } from "obsidian";
+import { App,ButtonComponent,Notice,Platform,PluginSettingTab,Setting,TFile,TFolder,ToggleComponent,type SettingDefinitionItem } from "obsidian";
+import { clearMcpPerToolApprovals,setPerToolApproval,type ApprovalPolicy } from "./agent/approval";
+import { migrateAzhenKnowledgeMcpWritePolicy } from "./agent/azhen-knowledge-policy";
+import { MODE_ORDER,MODES,type AgentMode } from "./agent/modes";
+import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
+import { addWorkingDir,removeWorkingDir } from "./agent/working-dir";
+import {
+DEFAULT_OLLAMA_BASE_URL,
+DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+listOpenRouterModels,
+type ProviderId,
+} from "./llm/models";
 import type AgenticChatPlugin from "./main";
-import { DEFAULT_PLUGINS_FOLDER, resolveMcpServers } from "./plugins/loader";
+import { createFetchFromWebFetcher,createMcpFetcher,createProxiedFetcher } from "./mcp/fetcher";
+import {
+authenticateMcpServer,
+DEFAULT_MCP_OAUTH_REDIRECT_URI,
+forgetMcpOAuthTokens,
+hasMcpOAuthAccess,
+MCP_OAUTH_OBSIDIAN_REDIRECT_URI,
+type McpOAuthProgressEvent,
+} from "./mcp/oauth";
+import {
+createMcpServerState,exportMcpServerConfig,
+mcpServerSetupSteps,mcpServerStateFromServer,nextUniqueMcpServerId,
+normalizeMcpServerId,
+resetMcpCredentials,
+resetMcpServerSecretRefs,
+serverIdFromMcpUrl,
+type McpAuthType,
+type McpServerSettings,type McpServerState
+} from "./mcp/settings";
+import { healMcpToolGlobs } from "./mcp/tool-filter";
+import { localMcpToolNames,probeMcpServer } from "./mcp/tools";
+import {
+type ObservabilityBackend,
+type ObservabilityPayloadMode,
+} from "./observability/settings";
 import type { LoadedPlugin } from "./plugins/loader";
-import { createMcpServerState, mcpServerStateFromServer, type McpServerState } from "./mcp/settings";
+import { DEFAULT_PLUGINS_FOLDER,resolveMcpServers } from "./plugins/loader";
 import { validateMcpUrl } from "./plugins/manifest";
 import {
-  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
-  DEFAULT_OLLAMA_BASE_URL,
-  listOpenRouterModels,
-  type ProviderId,
-} from "./llm/models";
-import { type ApprovalPolicy, clearMcpPerToolApprovals, setPerToolApproval } from "./agent/approval";
-import { migrateAzhenKnowledgeMcpWritePolicy } from "./agent/azhen-knowledge-policy";
-import { type AgentMode, MODE_ORDER, MODES } from "./agent/modes";
-import { addWorkingDir, removeWorkingDir } from "./agent/working-dir";
-import { DEFAULT_SYSTEM_PROMPT } from "./agent/system-prompt";
+activeEmbeddingModel,
+DEFAULT_EMBEDDING_SETTINGS,
+type EmbeddingProviderId,
+type EmbeddingSettings,
+} from "./retrieval/embeddings";
+import { ObsidianSecretStore,switchWebSearchProvider } from "./secrets/secret-store";
+import {
+formatMcpServerSummary,
+formatMcpToolApprovalDescription,
+formatMcpToolSample,
+mcpAuthProblem,
+mcpCredentialResourceChanged,
+mcpEndpointProblem,
+mcpKnownToolLocalName,
+mcpSecretIds,
+mcpTestButtonState,
+} from "./settings-mcp-state";
 import { MUTATING_TOOLS } from "./tools/tool-contracts";
 import { createVaultTools } from "./tools/vault-tools";
 import {
-  exportMcpServerConfig,
-  mcpServerSetupSteps,
-  nextUniqueMcpServerId,
-  normalizeMcpServerId,
-  resetMcpCredentials,
-  resetMcpServerSecretRefs,
-  serverIdFromMcpUrl,
-  type McpAuthType,
-  type McpServerSettings,
-} from "./mcp/settings";
-import {
-  authenticateMcpServer,
-  forgetMcpOAuthTokens,
-  DEFAULT_MCP_OAUTH_REDIRECT_URI,
-  hasMcpOAuthAccess,
-  MCP_OAUTH_OBSIDIAN_REDIRECT_URI,
-  type McpOAuthProgressEvent,
-} from "./mcp/oauth";
-import { createFetchFromWebFetcher, createMcpFetcher, createProxiedFetcher } from "./mcp/fetcher";
-import { localMcpToolNames, probeMcpServer } from "./mcp/tools";
-import {
-  formatMcpServerSummary,
-  formatMcpToolApprovalDescription,
-  formatMcpToolSample,
-  mcpAuthProblem,
-  mcpCredentialResourceChanged,
-  mcpEndpointProblem,
-  mcpKnownToolLocalName,
-  mcpSecretIds,
-  mcpTestButtonState,
-} from "./settings-mcp-state";
-import {
-  WEB_SEARCH_PROVIDER_LABELS,
-  WEB_SEARCH_PROVIDERS,
-  type WebSearchProvider,
+WEB_SEARCH_PROVIDER_LABELS,
+WEB_SEARCH_PROVIDERS,
+type WebSearchProvider,
 } from "./tools/web-search";
 import { FolderSuggestModal } from "./ui/folder-suggest";
-import { InstallPluginModal, noticeInstallResult } from "./ui/install-plugin-modal";
-import { NewSkillModal } from "./ui/new-skill-modal";
+import { InstallPluginModal,noticeInstallResult } from "./ui/install-plugin-modal";
 import { ModelSuggestModal } from "./ui/model-suggest-modal";
-import { healMcpToolGlobs } from "./mcp/tool-filter";
-import {
-  type ObservabilityBackend,
-  type ObservabilityPayloadMode,
-} from "./observability/settings";
-import {
-  activeEmbeddingModel,
-  DEFAULT_EMBEDDING_SETTINGS,
-  type EmbeddingProviderId,
-  type EmbeddingSettings,
-} from "./retrieval/embeddings";
 
-import { effectiveProxy, DEFAULT_PROXY_SETTINGS, PROXY_URL_EXAMPLE, type ProxySettings } from "./network/proxy";
-import { normalizeAllowedHosts } from "./tools/web-allowlist";
 import { t } from "./i18n";
+import { DEFAULT_PROXY_SETTINGS,effectiveProxy,PROXY_URL_EXAMPLE,type ProxySettings } from "./network/proxy";
 import {
-  DEFAULT_SETTINGS,
-  PROVIDERS,
-  PROVIDER_LABELS,
-  embeddingModelPlaceholder,
-  healSubagentTimeout,
-  type AgenticChatSettings,
-  type NetworkSettings,
+DEFAULT_SETTINGS,
+embeddingModelPlaceholder,
+healSubagentTimeout,
+PROVIDER_LABELS,
+PROVIDERS,
+type AgenticChatSettings,
+type NetworkSettings,
 } from "./settings-schema";
+import { normalizeAllowedHosts } from "./tools/web-allowlist";
 export {
-  DEFAULT_SETTINGS,
-  PROVIDERS,
-  PROVIDER_LABELS,
-  THINKING_LEVELS,
-  activeModelConfig,
-  activeModelId,
-  apiKeyForProvider,
-  embeddingModelPlaceholder,
-  mergeSettings,
+activeModelConfig,
+activeModelId,
+apiKeyForProvider,DEFAULT_SETTINGS,embeddingModelPlaceholder,
+mergeSettings,PROVIDER_LABELS,PROVIDERS,THINKING_LEVELS
 } from "./settings-schema";
 export type {
-  AgenticChatSettings,
-  CompactionSettings,
-  NetworkSettings,
-  NotificationSettings,
-  WebSettings,
+AgenticChatSettings,
+CompactionSettings,
+NetworkSettings,
+NotificationSettings,
+WebSettings
 } from "./settings-schema";
 const OBSERVABILITY_BACKEND_LABELS: Record<ObservabilityBackend, string> = {
   langfuse: "Langfuse",
@@ -617,21 +608,8 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   private renderAgent(containerEl: HTMLElement, settings: AgenticChatSettings): void {
-    new Setting(containerEl).setName(t("settings.tabs.agent")).setHeading();
-    new Setting(containerEl)
-      .setName("知识库工作模式")
-      .setDesc("本地只操作当前设备的 Obsidian Vault；腾讯云沿用 Knowledge MCP。Memory 与联网搜索保持独立。切换不迁移或同步文件。" +
-        (settings.knowledgeModeMigration ? ` 升级时识别的原写入位置：${settings.knowledgeModeMigration === "cloud" ? "腾讯云" : "本地"}。` : ""))
-      .addDropdown(dropdown => {
-        dropdown.addOption("local", "本地知识库").addOption("cloud", "腾讯云知识库")
-          .setValue(settings.knowledgeMode).onChange(async value => {
-            if (value !== "local" && value !== "cloud") return;
-            await this.plugin.requestKnowledgeModeChange(value);
-            dropdown.setValue(this.plugin.settings.knowledgeMode);
-          });
-      });
+    new Setting(containerEl).setName("业务知识库与 Skill").setDesc("仅使用腾讯云 Knowledge MCP；本地文件不参与 AI 业务管理。");
 
-    renderPhotoSettings(containerEl, this.plugin);
 
     new Setting(containerEl)
       .setName(t("settings.permissionMode"))
@@ -2021,7 +1999,8 @@ export class AgenticChatSettingTab extends PluginSettingTab {
   }
 
   private renderResources(containerEl: HTMLElement, settings: AgenticChatSettings): void {
-    new Setting(containerEl).setName(t("settings.agentPlugins")).setHeading();
+    new Setting(containerEl).setName("云端 Skill 与 MCP 连接配置").setHeading();
+    containerEl.createEl("p", { text: "Skill 仅从 Knowledge MCP 云端发现；新对话刷新。此处本地包只提供 MCP 连接配置，不加载或创建本地 Skill。" });
 
     const desc = containerEl.createDiv({ cls: "setting-item-description" });
     desc.createSpan({ text: t("settings.agentPluginsDesc") });
@@ -2035,27 +2014,7 @@ export class AgenticChatSettingTab extends PluginSettingTab {
           .setCta()
           .onClick(() => this.openInstallModal()),
       )
-      .addButton((button) =>
-        button.setButtonText(t("settings.newSkill")).onClick(() => {
-          new NewSkillModal(this.app, this.plugin.pluginService, (result) => {
-            noticeInstallResult(result);
-            this.pluginsLoadedOnce = false;
-            void this.save().then(() => this.redraw());
-          }).open();
-        }),
-      )
-      .addButton((button) =>
-        button
-          .setButtonText(t("settings.repairBuiltins"))
-          .setDisabled(!this.builtinsPackageExists(settings))
-          .onClick(async () => {
-            await this.plugin.pluginService.repairBuiltins();
-            new Notice(t("settings.builtinsRecreated"));
-            this.pluginsLoadedOnce = false;
-            await this.save();
-            this.redraw();
-          }),
-      );
+      ;
 
     this.folderSetting(
       containerEl,

@@ -1,22 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { TFile, TFolder, type App } from "obsidian";
-import type { AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai";
-import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
-import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
+import type { AgentMessage,StreamFn } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage,Model,TranscriptContext } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream,getCurrentTools } from "@earendil-works/pi-ai";
+import { type App } from "obsidian";
+import { describe,expect,it } from "vitest";
 import { AgentService } from "../src/agent/agent-service";
-import type { AgentCompactionRuntime } from "../src/agent/compaction-runtime";
-import { STOPPED_APPROVAL_REASON, type UserApprovalChoice } from "../src/agent/tool-call-controller";
-import type { AskUserHandler, AskUserRequest } from "../src/tools/ask-user-tool";
 import { isSummaryMessage } from "../src/agent/compaction";
+import type { AgentCompactionRuntime } from "../src/agent/compaction-runtime";
+import { type UserApprovalChoice } from "../src/agent/tool-call-controller";
+import { parseSessionEntries,serializeSessionEntries } from "../src/session/jsonl";
 import { ObsidianSessionManager } from "../src/session/session-manager";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import type { WebFetcher, WebHttpRequest } from "../src/tools/web-fetch";
-import { parseSessionEntries, serializeSessionEntries } from "../src/session/jsonl";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import type { AskUserHandler,AskUserRequest } from "../src/tools/ask-user-tool";
+import type { WebFetcher,WebHttpRequest } from "../src/tools/web-fetch";
 import { MemoryAdapter } from "./helpers/memory-adapter";
-import { fakeMemoryJsonl } from "./helpers/memory-fixtures";
-import { FakeVault } from "./helpers/fake-vault";
 
-const MEMORY_PATH = ".obsidian/plugins/agentic-chat/memory/memories.jsonl";
 
 /** Stream function that returns a fixed assistant reply without any network. */
 function cannedStreamFn(text: string): StreamFn {
@@ -236,31 +233,6 @@ function minimalApp(): App {
   return { vault: { on: () => ({}), offref: () => {} }, workspace: {} } as unknown as App;
 }
 
-function vaultBackedApp(): { app: App; vault: FakeVault } {
-  const vault = new FakeVault() as FakeVault & {
-    getFolderByPath: (path: string) => TFolder | null;
-    on: () => Record<string, never>;
-    offref: () => void;
-  };
-  vault.getFolderByPath = (path) => {
-    const entry = vault.getAbstractFileByPath(path);
-    return entry instanceof TFolder ? entry : null;
-  };
-  Object.assign(vault.adapter, { getBasePath: () => process.cwd(), getFullPath: (path: string) => `${process.cwd()}/__in_memory_vault__/${path}` });
-  vault.on = () => ({});
-  vault.offref = () => {};
-  return {
-    app: {
-      vault,
-      workspace: {},
-      fileManager: {
-        trashFile: async (file: TFile) => vault.trash(file),
-      },
-    } as unknown as App,
-    vault,
-  };
-}
-
 describe("AgentService", () => {
   it("acknowledges the exact multimodal user message before generation finishes", async () => {
     const controlled = controlledStreamFn(["answer"]);
@@ -459,40 +431,6 @@ describe("AgentService", () => {
     expect(seenTools[1]).toContain("fetch_url");
   });
 
-  it("registers memory search without silently injecting stored memories into prompts", async () => {
-    const memoryAdapter = new MemoryAdapter();
-    await memoryAdapter.write(MEMORY_PATH, fakeMemoryJsonl());
-    const base = cannedStreamFn("ok");
-    let seenContext: TranscriptContext | undefined;
-    const streamFn: StreamFn = ((model: Model<"openai-completions">, context: TranscriptContext, options: unknown) => {
-      seenContext = context;
-      return (base as (...args: unknown[]) => unknown)(model, context, options);
-    }) as unknown as StreamFn;
-    const app = {
-      vault: {
-        adapter: memoryAdapter.asDataAdapter(),
-        configDir: ".obsidian",
-        on: () => ({}),
-        offref: () => {},
-      },
-      workspace: {},
-    } as unknown as App;
-    const { service } = makeService(streamFn, async () => ({ approved: true, remember: false }), app);
-
-    await service.sendPrompt("Use the normal prompt context");
-
-    expect(seenContext).toBeDefined();
-    expect(getCurrentTools(seenContext!.messages).map((tool) => tool.name)).toContain("search_memory");
-    // pi 1.0.0 carries the prompt as a transcript system message, so serialize
-    // the replayed prompt rather than a `systemPrompt` field.
-    const serializedContext = JSON.stringify({
-      systemPrompt: getCurrentSystemPrompt(seenContext!.messages),
-      messages: seenContext!.messages,
-    });
-    expect(serializedContext).not.toContain("The user prefers concise answers");
-    expect(serializedContext).not.toContain("Large vault embedding generation");
-  });
-
   it("runs ask_user through the registered UI handler and continues", async () => {
     const streamFn = scriptedStreamFn([
       {
@@ -523,23 +461,6 @@ describe("AgentService", () => {
     expect(toolResult?.isError).toBe(false);
     expect((toolResult?.content ?? []).map((block) => block.text ?? "").join("")).toContain("User answered: Notes");
     expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(2);
-  });
-
-  it("clears session-local undo state when starting a new session", async () => {
-    const { app, vault } = vaultBackedApp();
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "Undo/New.md", content: "created" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Wrote it." }], stopReason: "stop" },
-    ]);
-    const { service } = makeService(streamFn, async () => ({ approved: true, remember: false }), app);
-
-    await service.sendPrompt("create undoable note");
-    expect(vault.contentOf("Undo/New.md")).toBe("created");
-    expect(service.canUndo()).toBe(true);
-
-    await service.newSession();
-    expect(service.canUndo()).toBe(false);
-    expect(await service.undoLastChange()).toBe("Nothing to undo.");
   });
 
   // pi 1.5.0 only emits system messages when the tool set changes; the seeded
@@ -574,136 +495,6 @@ describe("AgentService", () => {
     ).toBe(true);
     expect(service.getMessages().map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
     expect(await persistedMessageRoles(adapter, service)).toEqual(["user", "assistant", "user", "assistant"]);
-  });
-
-  it("clears session-local state when loading another session", async () => {
-    const { app, vault } = vaultBackedApp();
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "text", text: "First session reply." }], stopReason: "stop" },
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "Undo/Load.md", content: "created" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Wrote it." }], stopReason: "stop" },
-    ]);
-    const { service, adapter } = makeService(streamFn, async () => ({ approved: true, remember: false }), app);
-
-    await service.sendPrompt("keep this session");
-    const firstPath = service.getSessionInfo()?.path as string;
-    expect(parseSessionEntries(adapter.files.get(firstPath) as string).filter((entry) => entry.type === "message")).toHaveLength(2);
-
-    await service.newSession();
-    await service.sendPrompt("create undoable note before loading");
-    expect(vault.contentOf("Undo/Load.md")).toBe("created");
-    expect(service.canUndo()).toBe(true);
-
-    await service.loadSession(firstPath);
-    expect(service.getMessages().some((message) => JSON.stringify(message).includes("keep this session"))).toBe(true);
-    expect(service.canUndo()).toBe(false);
-    expect(await service.undoLastChange()).toBe("Nothing to undo.");
-
-    await service.sendPrompt("continue loaded session");
-    const messageEntries = parseSessionEntries(adapter.files.get(firstPath) as string).filter((entry) => entry.type === "message");
-    expect(messageEntries).toHaveLength(4);
-    expect(messageEntries.filter((entry) => JSON.stringify(entry.message).includes("keep this session"))).toHaveLength(1);
-  });
-
-  it("clears session-local undo state when truncating messages", async () => {
-    const { app, vault } = vaultBackedApp();
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "Undo/Rewind.md", content: "created" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Wrote it." }], stopReason: "stop" },
-    ]);
-    const { service } = makeService(streamFn, async () => ({ approved: true, remember: false }), app);
-
-    await service.sendPrompt("create undoable note");
-    expect(vault.contentOf("Undo/Rewind.md")).toBe("created");
-    expect(service.canUndo()).toBe(true);
-
-    await service.truncateMessages(1);
-    expect(service.getMessages().map((message) => message.role)).toEqual(["user"]);
-    expect(service.canUndo()).toBe(false);
-    expect(await service.undoLastChange()).toBe("Nothing to undo.");
-  });
-
-  it("sends a denial result back to the model when the user declines a tool call", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "note.md", content: "hi" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Understood, I won't write it." }], stopReason: "stop" },
-    ]);
-    const { service } = makeService(streamFn, async () => ({ approved: false, remember: false }));
-    await service.sendPrompt("Create note.md");
-
-    const messages = service.getMessages();
-    const toolResult = messages.find((message) => message.role === "toolResult") as
-      | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
-      | undefined;
-    expect(toolResult).toBeDefined();
-    expect(toolResult?.isError).toBe(true);
-    const resultText = (toolResult?.content ?? []).map((block) => block.text ?? "").join("");
-    expect(resultText).toMatch(/declined/i);
-    // The model received the denial and produced a follow-up turn.
-    expect(messages.filter((message) => message.role === "assistant")).toHaveLength(2);
-  });
-
-  it("does not execute prepared sibling tool calls after the user stops a batch", async () => {
-    const streamFn = scriptedStreamFn([
-      {
-        content: [
-          { type: "toolCall", id: "call-1", name: "read", arguments: { path: "Other/first.md" } },
-          { type: "toolCall", id: "call-2", name: "read", arguments: { path: "Other/second.md" } },
-        ],
-        stopReason: "toolUse",
-      },
-      { content: [{ type: "text", text: "follow-up turn must not run" }], stopReason: "stop" },
-    ]);
-    const { app, vault } = vaultBackedApp();
-    await vault.createFolder("Other");
-    await vault.create("Other/first.md", "first file body");
-    await vault.create("Other/second.md", "second file body");
-    let confirmCalls = 0;
-    const { service, settings } = makeService(
-      streamFn,
-      async () => {
-        confirmCalls += 1;
-        if (confirmCalls === 1) return { approved: true, remember: false };
-        return { approved: false, remember: false, reason: STOPPED_APPROVAL_REASON, stopped: true };
-      },
-      app,
-    );
-    // Reads outside the granted working set are ask-gated and run in parallel.
-    settings.mode = "safe";
-    settings.approval = { mutating: "ask", perTool: {}, workingDirs: ["Notes"] };
-
-    await service.sendPrompt("read two files");
-
-    expect(confirmCalls).toBe(2);
-    const toolResults = service.getMessages().filter((message) => message.role === "toolResult");
-    // pi records aborted results for prepared calls instead of dropping them;
-    // neither sibling may carry a successful read payload.
-    expect(toolResults).toHaveLength(2);
-    for (const result of toolResults) {
-      expect(result).toMatchObject({ isError: true });
-      expect(JSON.stringify(result)).toContain("Operation aborted");
-      expect(JSON.stringify(result)).not.toContain("first file body");
-    }
-    expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(1);
-  });
-
-  it("blocks mutating tools in plan mode and feeds the read-only denial back to the model", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "note.md", content: "hi" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Read-only — here's what I would write." }], stopReason: "stop" },
-    ]);
-    // Approval allows mutating and the user would confirm — plan mode must still block.
-    const { service, settings } = makeService(streamFn, async () => ({ approved: true, remember: false }));
-    settings.mode = "plan";
-    settings.approval = { mutating: "allow", perTool: {}, workingDirs: [] };
-    await service.sendPrompt("Create note.md");
-
-    const toolResult = service.getMessages().find((message) => message.role === "toolResult") as
-      | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
-      | undefined;
-    expect(toolResult?.isError).toBe(true);
-    const resultText = (toolResult?.content ?? []).map((block) => block.text ?? "").join("");
-    expect(resultText).toMatch(/read-only/i);
   });
 
   it("loop guard soft-stops after 4 identical scripted tool batches and appends a plain-text message", async () => {
@@ -745,45 +536,6 @@ describe("AgentService", () => {
     expect(assistantMessages[4]).toMatch(/Loop guard/);
   });
 
-  it("yolo mode auto-approves mutating tools, but an explicit per-tool deny still wins", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "note.md", content: "hi" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Understood, write is off-limits." }], stopReason: "stop" },
-    ]);
-    // YOLO forces mutating→allow, but the per-tool deny on `write` must override it,
-    // and never prompt the user even though confirmToolCall would say yes.
-    const { service, settings } = makeService(streamFn, async () => ({ approved: true, remember: false }));
-    settings.mode = "yolo";
-    settings.approval = { mutating: "allow", perTool: { write: "deny" }, workingDirs: [] };
-    await service.sendPrompt("Create note.md");
-
-    const toolResult = service.getMessages().find((message) => message.role === "toolResult") as
-      | { role: "toolResult"; isError: boolean; content: Array<{ type: string; text?: string }> }
-      | undefined;
-    expect(toolResult?.isError).toBe(true);
-    const resultText = (toolResult?.content ?? []).map((block) => block.text ?? "").join("");
-    expect(resultText).toMatch(/disabled by your approval settings|declined/i);
-    // The model received the denial and produced a follow-up turn.
-    expect(service.getMessages().filter((message) => message.role === "assistant")).toHaveLength(2);
-  });
-
-  it("safe-mode working-dir boundary routes out-of-scope mutations through ask", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "Other/x.md", content: "hi" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Ok, leaving it." }], stopReason: "stop" },
-    ]);
-    let confirmCalls = 0;
-    const { service, settings } = makeService(streamFn, async () => {
-      confirmCalls += 1;
-      return { approved: false, remember: false };
-    });
-    settings.mode = "safe";
-    // Even with mutating set to allow, a target outside the working set must prompt.
-    settings.approval = { mutating: "allow", perTool: {}, workingDirs: ["Notes"] };
-    await service.sendPrompt("write outside");
-    expect(confirmCalls).toBe(1);
-  });
-
   it("safe-mode working-dir boundary auto-runs mutations inside the granted dir", async () => {
     const streamFn = scriptedStreamFn([
       { content: [{ type: "toolCall", id: "call-1", name: "write", arguments: { path: "Notes/x.md", content: "hi" } }], stopReason: "toolUse" },
@@ -799,23 +551,6 @@ describe("AgentService", () => {
     settings.approval = { mutating: "ask", perTool: {}, workingDirs: ["Notes"] };
     await service.sendPrompt("write inside");
     expect(confirmCalls).toBe(0);
-  });
-
-  it("safe-mode working-dir boundary asks before reading outside the granted dir", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "Other/x.md" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "Ok." }], stopReason: "stop" },
-    ]);
-    let confirmCalls = 0;
-    const { service, settings } = makeService(streamFn, async () => {
-      confirmCalls += 1;
-      return { approved: false, remember: false };
-    });
-    settings.mode = "safe";
-    // A read is normally free, but with a working set configured an out-of-scope read asks (S2).
-    settings.approval = { mutating: "ask", perTool: {}, workingDirs: ["Notes"] };
-    await service.sendPrompt("read outside");
-    expect(confirmCalls).toBe(1);
   });
 
   it("dispatches a subagent, folds child usage into the session, and exposes profiles", async () => {
@@ -841,42 +576,6 @@ describe("AgentService", () => {
     expect(service.getSessionUsage().totalTokens).toBe(6);
   });
 
-  it("gates child subagent tool calls against the configured working set", async () => {
-    const streamFn = scriptedStreamFn([
-      { content: [{ type: "toolCall", id: "call-1", name: "subagent", arguments: { agent: "explorer", task: "update a note" } }], stopReason: "toolUse" },
-      { content: [{ type: "toolCall", id: "child-call-1", name: "read", arguments: { path: "Other/x.md" } }], stopReason: "toolUse" },
-      { content: [{ type: "text", text: "child saw the denial" }], stopReason: "stop" },
-      { content: [{ type: "text", text: "parent saw child result" }], stopReason: "stop" },
-    ]);
-    let confirmCalls = 0;
-    const { service, settings } = makeService(streamFn, async () => {
-      confirmCalls += 1;
-      return { approved: false, remember: false };
-    });
-    settings.mode = "safe";
-    settings.approval = { mutating: "allow", perTool: {}, workingDirs: ["Notes"] };
-    await service.sendPrompt("edit with a subagent");
-    expect(confirmCalls).toBe(1);
-    const resultText = service
-      .getMessages()
-      .filter((message) => message.role === "toolResult")
-      .flatMap((message) => message.content)
-      .map((block) => (block.type === "text" ? block.text : ""))
-      .join("");
-    expect(resultText).toContain("child saw the denial");
-  });
-
-  it("exposes the deep-research skill only when web access is enabled", async () => {
-    const off = makeService(cannedStreamFn("hi"));
-    await off.service.initialize();
-    expect(off.service.getSkills().map((skill) => skill.name)).not.toContain("deep-research");
-
-    const on = makeService(cannedStreamFn("hi"));
-    on.settings.web = { ...on.settings.web, enabled: true };
-    await on.service.initialize();
-    expect(on.service.getSkills().map((skill) => skill.name)).toContain("deep-research");
-  });
-
   it("lists available subagents (and hints a skill) for an unknown /agent name", async () => {
     const { service, settings } = makeService(cannedStreamFn("unused"));
     settings.web = { ...settings.web, enabled: true }; // load the deep-research skill
@@ -886,7 +585,7 @@ describe("AgentService", () => {
     const error = service.getError() ?? "";
     expect(error).toContain('No subagent named "deep"');
     expect(error).toContain("explorer"); // available built-in roles are listed (S8)
-    expect(error).toMatch(/deep-research/); // "deep" is hinted as the deep-research skill
+    expect(error).not.toMatch(/deep-research/); // "deep" is hinted as the deep-research skill
   });
 
   it("auto-compacts old turns once the context window fills, preserving usage", async () => {

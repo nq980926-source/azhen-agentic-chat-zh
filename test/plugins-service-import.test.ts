@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import { PluginService } from "../src/plugins/service";
+import { describe,expect,it } from "vitest";
 import { pluginMcpServerId } from "../src/plugins/loader";
 import { AGENT_PLUGINS_SCHEMA_ID } from "../src/plugins/manifest";
-import { FakeApp, FakeVault } from "./helpers/fake-vault";
+import { PluginService } from "../src/plugins/service";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
 import { gzipSync } from "../src/vendor/fflate";
+import { FakeApp,FakeVault } from "./helpers/fake-vault";
 
 async function seed(): Promise<{ app: App; vault: FakeVault }> {
   const app = new FakeApp();
@@ -50,7 +50,7 @@ function claudePluginTree(): Map<string, Uint8Array> {
 }
 
 describe("PluginService.installFromTree", () => {
-  it("converts a Claude plugin into a loadable Agent Plugins package", async () => {
+  it("imports MCP configuration while discarding local Skill payloads", async () => {
     const { app, vault } = await seed();
     const current = settings();
     const service = serviceFor(app, current);
@@ -60,14 +60,14 @@ describe("PluginService.installFromTree", () => {
       rootPath: ".agentic-plugins/docs-helper",
       name: "docs-helper",
       updated: false,
-      skills: 1,
+      skills: 0,
       mcpServers: 1,
     });
     const manifest = JSON.parse(vault.contentOf(".agentic-plugins/docs-helper/plugin.json") as string);
     expect(manifest).toMatchObject({ $schema: AGENT_PLUGINS_SCHEMA_ID, name: "docs-helper", version: "2.1.0" });
     expect(manifest.displayName).toBeUndefined();
-    expect(vault.contentOf(".agentic-plugins/docs-helper/skills/docs-helper/SKILL.md")).toContain("name: \"docs-helper\"");
-    expect(vault.contentOf(".agentic-plugins/docs-helper/skills/docs-helper/references/style.md")).toBe("# Style guide");
+    expect(vault.contentOf(".agentic-plugins/docs-helper/skills/docs-helper/SKILL.md")).toBeUndefined();
+    expect(vault.contentOf(".agentic-plugins/docs-helper/skills/docs-helper/references/style.md")).toBeUndefined();
     expect(vault.contentOf(".agentic-plugins/docs-helper/README.md")).toBe("# readme");
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/docs-helper/commands/format.md")).toBeNull();
 
@@ -97,7 +97,7 @@ describe("PluginService.installFromTree", () => {
     expect(manifest.name).toBe("my-awesome-plugin");
     const plugins = await service.reload();
     expect(plugins[0]).toMatchObject({ name: "my-awesome-plugin", auditStatus: "ok" });
-    expect(plugins[0]?.skills.map((skill) => skill.name)).toEqual(["my-awesome-plugin"]);
+    expect(plugins[0]?.skills.map((skill) => skill.name)).toEqual([]);
     expect(current.plugins.sources["my-awesome-plugin"]).toBe("github:example/my-awesome-plugin");
   });
 
@@ -209,7 +209,7 @@ describe("PluginService.installFromTree", () => {
     });
   });
 
-  it("keeps helper files when installing a bare root SKILL.md package", async () => {
+  it("discards local Skill helper payloads on manual import", async () => {
     const { app, vault } = await seed();
     const service = serviceFor(app, settings());
     await service.installFromTree(
@@ -220,7 +220,7 @@ describe("PluginService.installFromTree", () => {
       ]),
       "local folder",
     );
-    expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/scripts/run.sh")).toBe("#!/bin/sh");
+    expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/scripts/run.sh")).toBeUndefined();
     expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/node_modules/ignored.js")).toBeUndefined();
   });
 
@@ -267,7 +267,7 @@ describe("PluginService.installFromTree", () => {
     expect(plugins[0]?.mcpServers).toEqual([]);
   });
 
-  it("installs a bare single-skill tree under a skills folder", async () => {
+  it("does not create local Skill files from a bare tree", async () => {
     const { app, vault } = await seed();
     const current = settings();
     const service = serviceFor(app, current);
@@ -275,7 +275,7 @@ describe("PluginService.installFromTree", () => {
       new Map([["skills/my-skill/SKILL.md", ENCODER.encode("---\nname: my-skill\ndescription: D\n---\nBody")]]),
       "local folder",
     );
-    expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/SKILL.md")).toContain("name: \"my-skill\"");
+    expect(vault.contentOf(".agentic-plugins/my-skill/skills/my-skill/SKILL.md")).toBeUndefined();
     const plugins = await service.reload();
     expect(plugins).toHaveLength(1);
     expect(plugins[0]).toMatchObject({ name: "my-skill", auditStatus: "ok" });
@@ -351,7 +351,7 @@ describe("PluginService.installFromSource", () => {
     await expect(service.installFromSource("https://github.com/owner/repo", fetcher404)).rejects.toThrow(/HTTP 404/);
   });
 
-  it("fetches a single raw SKILL.md for blob-style URLs", async () => {
+  it("never activates a manually imported raw Skill as a local source", async () => {
     const { app } = await seed();
     const service = serviceFor(app, settings());
     const fetcher = {
@@ -361,42 +361,13 @@ describe("PluginService.installFromSource", () => {
       },
     };
     const result = await service.installFromSource("https://github.com/owner/repo/blob/main/skills/x/SKILL.md", fetcher);
-    expect(result.skills).toBe(1);
+    expect(result.skills).toBe(0);
     const plugins = await service.reload();
-    expect(plugins[0]?.skills.map((s) => s.name)).toEqual(["x"]);
+    expect(plugins[0]?.skills.map((s) => s.name)).toEqual([]);
   });
 });
 
 describe("PluginService builtins materialization", () => {
-  it("writes the builtins package once and never overwrites edits", async () => {
-    const { app, vault } = await seed();
-    const service = serviceFor(app, settings());
-    expect(await service.ensureBuiltinsMaterialized()).toBe(true);
-    const path = ".agentic-plugins/builtins/skills/self-knowledge/SKILL.md";
-    const first = vault.contentOf(path);
-    expect(first).toContain("Self-knowledge");
-
-    await app.vault.modify(app.vault.getAbstractFileByPath(path) as never, "---\nname: self-knowledge\n---\nEDITED");
-    expect(await service.ensureBuiltinsMaterialized()).toBe(false);
-    expect(vault.contentOf(path)).toContain("EDITED");
-  });
-
-  it("repair recreates the package from scratch", async () => {
-    const { app, vault } = await seed();
-    const service = serviceFor(app, settings());
-    await service.ensureBuiltinsMaterialized();
-    await service.repairBuiltins();
-    const path = ".agentic-plugins/builtins/skills/install-plugin/SKILL.md";
-    expect(vault.contentOf(path)).toContain("Install plugin");
-  });
-
-  it("materialized builtins load as a normal plugin", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    await service.ensureBuiltinsMaterialized();
-    const plugins = await service.reload();
-    expect(plugins.map((p) => p.name)).toContain("builtins");
-  });
 });
 
 describe("PluginService.removePackage", () => {
@@ -428,83 +399,9 @@ describe("PluginService.removePackage", () => {
 });
 
 describe("PluginService.scaffoldSkill", () => {
-  it("creates a spec-valid single-skill package", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    const result = await service.scaffoldSkill({ name: "Release Notes", description: "Writes release notes", body: "# Steps\n" });
-    expect(result.name).toBe("release-notes");
-    const plugins = await service.reload();
-    expect(plugins[0]?.skills.map((s) => s.name)).toEqual(["release-notes"]);
-  });
-
-  it("rejects names without any letter or digit", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    await expect(service.scaffoldSkill({ name: "!!!", description: "", body: "# x\n" }))
-      .rejects.toThrow(/letter or digit/);
-  });
-
-  it("refuses to install over a first-party package name", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    for (const name of ["my-skills", "builtins", "legacy-skills", "My Skills"]) {
-      await expect(service.scaffoldSkill({ name, description: "x", body: "# x\n" })).rejects.toThrow(
-        /first-party/i,
-      );
-    }
-  });
-
-  it("refuses silent overwrite of an existing package without allowOverwrite", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    await service.scaffoldSkill({ name: "notes", description: "a", body: "# a\n" });
-    await expect(service.scaffoldSkill({ name: "notes", description: "b", body: "# b\n" })).rejects.toThrow(
-      /already exists/i,
-    );
-    const result = await service.scaffoldSkill(
-      { name: "notes", description: "b", body: "# b\n" },
-      { allowOverwrite: true },
-    );
-    expect(result.updated).toBe(true);
-  });
-
-  it("reports whether a package name is already installed", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    expect(await service.packageExists("release-notes")).toBe(false);
-    await service.scaffoldSkill({ name: "Release Notes", description: "", body: "# x\n" });
-    expect(await service.packageExists("release-notes")).toBe(true);
-  });
 });
 
 describe("PluginService.materializeLegacySkills", () => {
-  it("migrates a legacy skills folder into a loadable package", async () => {
-    const { app, vault } = await seed();
-    await vault.create("skills/my-skill/SKILL.md", "---\nname: My Skill\ndescription: Legacy skill\n---\n# Body\n");
-    await vault.create("skills/top-note.md", "---\nname: top-note\ndescription: A note\n---\nTop body");
-    await vault.create("skills/deep/other.md", "not a direct child, must be ignored");
-
-    const service = serviceFor(app, settings());
-    expect(await service.materializeLegacySkills(["skills"])).toBe(true);
-
-    const plugins = await service.reload();
-    const pkg = plugins.find((plugin) => plugin.name === "legacy-skills");
-    expect(pkg?.auditStatus).toBe("ok");
-    expect(pkg?.skills.map((skill) => skill.name).sort()).toEqual(["my-skill", "top-note"]);
-  });
-
-  it("does not overwrite an existing legacy-skills package", async () => {
-    const { app, vault } = await seed();
-    await vault.create(".agentic-plugins/legacy-skills/plugin.json", '{"$schema":"x","name":"legacy-skills"}');
-    const service = serviceFor(app, settings());
-    expect(await service.materializeLegacySkills(["skills"])).toBe(false);
-  });
-
-  it("returns false when the folders hold no skills", async () => {
-    const { app } = await seed();
-    const service = serviceFor(app, settings());
-    expect(await service.materializeLegacySkills(["nonexistent"])).toBe(false);
-  });
 });
 
 /** Minimal tar archive (ustar, no gzip) for the fetcher fixture. */

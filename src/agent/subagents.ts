@@ -14,33 +14,32 @@ export interface AgentRole {
   /** Optional model id override; falls back to the parent's active model. */
   model?: string;
   /**
-   * Tool names the child may call. Empty means "all read-only vault tools".
+   * Tool names the child may call. Empty means "all available read-only cloud tools".
    * Mutating tools are stripped anyway when the parent is in a read-only mode.
    * Advisory – parent approval gates still apply.
    */
   toolAllowlist: string[];
 }
 
-const EXPLORER_PROMPT = `You are an explorer subagent inside Obsidian. You investigate one focused question against the user's vault and report back.
+const EXPLORER_PROMPT = `You are an explorer subagent inside Obsidian. You investigate one focused question against the user's cloud knowledge and report back.
 
-- Use read, search, and ls for vault evidence; use web_search and fetch_url when web research is part of the task.
+- Use the provided Knowledge MCP read tools for cloud evidence and read_skill/read_skill_file for cloud rules; use web_search and fetch_url when web research is part of the task.
 - Fetch promising web results before relying on them. Prefer primary/authoritative sources and keep their source artifact ids or URLs.
 - Read relevant notes/source artifacts before drawing conclusions; never guess paths or cite snippets you did not inspect.
 - Return a tight, sourced summary: answer first, then the note paths, source artifact ids, and URLs you relied on.
 - When asked to review a draft claim set, source list, note, or plan, be skeptical: flag unsupported claims, stale/low-authority sources, missing citations, and contradictions, ordered by severity with evidence for each finding.
-- You cannot change the vault. Do not propose running other tools.`;
+- You cannot change business files or Skills. Do not propose running other tools.`;
 
 /** Single built-in role: read-only recon. */
 export const BUILTIN_AGENT_ROLES: AgentRole[] = [
   {
     name: "explorer",
-    description: "Read-only explorer: recon a focused question across the vault (and the web when asked) and report sourced findings.",
+    description: "Read-only explorer: recon a focused question across cloud knowledge (and the web when asked) and report sourced findings.",
     systemPrompt: EXPLORER_PROMPT,
     toolAllowlist: [
-      "read",
-      "search",
-      "ls",
-      "get_active_note",
+      "knowledge_read",
+      "read_skill",
+      "read_skill_file",
       "web_search",
       "fetch_url",
       "list_artifacts",

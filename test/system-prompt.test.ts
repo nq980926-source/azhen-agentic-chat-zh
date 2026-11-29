@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
-import type { Skill } from "../src/skills/skill-prompt";
-import { buildSystemPrompt, DEFAULT_SYSTEM_PROMPT } from "../src/agent/system-prompt";
+import { describe,expect,it } from "vitest";
 import { MODES } from "../src/agent/modes";
 import { OUTPUT_STYLES } from "../src/agent/output-styles";
+import { buildSystemPrompt,DEFAULT_SYSTEM_PROMPT } from "../src/agent/system-prompt";
+import type { Skill } from "../src/skills/skill-prompt";
 
 const skill: Skill = { name: "Demo", description: "demo skill", content: "body", filePath: "Skills/demo.md" };
 
@@ -16,15 +16,15 @@ describe("buildSystemPrompt", () => {
     // Self-awareness: the agent knows it is the agentic-chat Obsidian plugin.
     expect(DEFAULT_SYSTEM_PROMPT).toContain("agentic-chat");
     // Pointer to on-demand self-knowledge skill and read_skill tool.
-    expect(DEFAULT_SYSTEM_PROMPT).toContain("self-knowledge");
+    expect(DEFAULT_SYSTEM_PROMPT).toContain("current cloud Skill index");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("read_skill");
     // Attachments can be path-only references; the model must read them rather than assume.
-    expect(DEFAULT_SYSTEM_PROMPT).toContain("path-only reference");
+    expect(DEFAULT_SYSTEM_PROMPT).toContain("Local active notes are not automatically read");
     // Don't re-read what's already in context; paginate large reads.
     expect(DEFAULT_SYSTEM_PROMPT).toContain("offset/limit");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("startLine/endLine");
     expect(DEFAULT_SYSTEM_PROMPT).toContain("focused question");
-    expect(DEFAULT_SYSTEM_PROMPT).toContain("token usage and context bloat");
+    expect(DEFAULT_SYSTEM_PROMPT).toContain("never use local or stale rules");
     // Ignore-listed (private) paths are off-limits.
     expect(DEFAULT_SYSTEM_PROMPT).toContain("ignore-listed");
   });

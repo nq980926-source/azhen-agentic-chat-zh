@@ -1,13 +1,13 @@
-import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
+import { describe,expect,it } from "vitest";
 import {
-  formatMcpDiagnosticRows,
-  formatMcpDiagnosticSummary,
-  formatRuntimeDiagnosticsRows,
-  formatToolBudgetDiagnostic,
-  summarizeAgentEvent,
+formatMcpDiagnosticRows,
+formatMcpDiagnosticSummary,
+formatRuntimeDiagnosticsRows,
+formatToolBudgetDiagnostic,
+summarizeAgentEvent,
 } from "../src/agent/diagnostics";
-import { replayTextTurn, replayToolCallTurn } from "../src/agent/replay-stream";
+import { replayTextTurn,replayToolCallTurn } from "../src/agent/replay-stream";
 import { runAgentReplay } from "./helpers/agent-replay";
 
 describe("runtime diagnostics", () => {
@@ -63,7 +63,7 @@ describe("runtime diagnostics", () => {
       perToolOverrides: 1,
       workingDirs: ["Allowed"],
     });
-    expect(diagnostics.tools).toEqual(expect.arrayContaining(["read", "write", "subagent"]));
+    expect(diagnostics.tools).toEqual(expect.arrayContaining(["read_skill", "read_skill_file", "subagent"]));
     expect(diagnostics.resources.lastReloadAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(diagnostics.toolBudget).toMatchObject({ enabled: true, active: false, thresholdPercent: 2 });
     expect(diagnostics.state.canUndo).toBe(false);

@@ -1,34 +1,31 @@
-import { type App, type DataAdapter, TFolder } from "obsidian";
-import { type AgenticChatSettings } from "../settings";
-import { createMcpServerState, normalizeMcpServerId } from "../mcp/settings";
+import { TFolder,type App,type DataAdapter } from "obsidian";
 import { clearMcpPerToolApprovals } from "../agent/approval";
-import { BUILTIN_SKILL_DOCS } from "../skills/builtin-skills";
+import { createMcpServerState,normalizeMcpServerId } from "../mcp/settings";
+import { type AgenticChatSettings } from "../settings";
 import type { FileTree } from "./import/archive";
 import { convertToAgentPlugin } from "./import/convert";
 import {
-  installPackage,
-  scaffoldManifest,
-  type InstallResult,
-  type PackageWriter,
+installPackage,
+type InstallResult,
+type PackageWriter,
 } from "./import/install";
-import { collectLegacyVaultSkills } from "./import/migrate-legacy-skills";
-import { sniffSource, type SniffedCandidate } from "./import/sniff";
+import { sniffSource,type SniffedCandidate } from "./import/sniff";
 import {
-  createObsidianBytesFetcher,
-  parseImportSource,
-  resolveImportSource,
-  type ImportBytesFetcher,
+createObsidianBytesFetcher,
+parseImportSource,
+resolveImportSource,
+type ImportBytesFetcher,
 } from "./import/url-source";
 import {
-  DEFAULT_PLUGINS_FOLDER,
-  loadPlugins,
-  mcpServerFromPluginEntry,
-  pluginMcpServerId,
-  type LoadedPlugin,
+DEFAULT_PLUGINS_FOLDER,
+loadPlugins,
+mcpServerFromPluginEntry,
+pluginMcpServerId,
+type LoadedPlugin,
 } from "./loader";
-import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID, USER_SKILLS_PACKAGE, slugifyPluginName, validatePluginManifest, validatePluginName } from "./manifest";
+import { AGENT_PLUGINS_MCP_SCHEMA_ID,AGENT_PLUGINS_SCHEMA_ID,slugifyPluginName,validatePluginManifest } from "./manifest";
 
-export { FIRST_PARTY_PACKAGE_NAMES, USER_SKILLS_PACKAGE } from "./manifest";
+export { FIRST_PARTY_PACKAGE_NAMES,USER_SKILLS_PACKAGE } from "./manifest";
 
 export interface GenerateMcpPackageResult {
   /** Vault path of the generated package directory. */
@@ -307,6 +304,10 @@ export class PluginService {
     }
     const candidate = sniffed.candidates[0];
     const converted = convertToAgentPlugin(tree, candidate);
+    if (converted.skills.length) {
+      converted.skills = [];
+      converted.warnings.push("已忽略本地 Skill 内容；只保留 MCP 连接及包元数据。Skill 仅从云端加载。");
+    }
     if (!converted.name || !converted.name.trim()) {
       throw new Error("Could not determine a package name from this source.");
     }
@@ -348,58 +349,9 @@ export class PluginService {
 
   async scaffoldSkill(
     input: { name: string; description: string; body: string },
-    options: { source?: string; allowOverwrite?: boolean } = {},
+    _options: { source?: string; allowOverwrite?: boolean } = {},
   ): Promise<InstallResult> {
-    if (!/[a-z0-9]/i.test(input.name)) {
-      throw new Error("Skill name must contain at least one letter or digit.");
-    }
-    const name = slugifyPluginName(input.name);
-    if (!name || !validatePluginName(name)) throw new Error("Skill name must contain at least one letter or digit.");
-    if (input.body.trim().length > PluginService.MAX_SKILL_BODY_CHARS) {
-      throw new Error(
-        `Skill body is too large (${input.body.trim().length} chars, max ${PluginService.MAX_SKILL_BODY_CHARS}). Split it or shorten it.`,
-      );
-    }
-    // Fail closed on collision: the writer replaces same-named packages in
-    // place (unrecoverable, no undo), so the caller must opt into overwrite
-    // explicitly after the user confirmed it.
-    if (!options.allowOverwrite && (await this.packageExists(name))) {
-      throw new Error(
-        `A plugin named "${name}" already exists. Pick another name, or confirm the replacement first.`,
-      );
-    }
-    const result = await this.runExclusive(() =>
-      installPackage(this.vaultWriter(), {
-        converted: {
-          name,
-          description: input.description || `${name} skill.`,
-          native: false,
-          skills: [
-            {
-              name,
-              files: new Map([
-                [
-                  "SKILL.md",
-                  new TextEncoder().encode(
-                    `---\nname: ${name}\ndescription: ${JSON.stringify(input.description || `${name} skill.`)}\n---\n\n${
-                      input.body.trim()
-                    }\n`,
-                  ),
-                ],
-              ]),
-              warnings: [],
-            },
-          ],
-          mcpEntries: [],
-          rootFiles: new Map(),
-          warnings: [],
-        },
-        pluginsFolder: this.pluginsFolder(),
-      }),
-    );
-    this.recordSource(result.name, options.source ?? "New skill wizard");
-    this.invalidate();
-    return result;
+    throw new Error("本地 Skill 创建与迁移已停用，请明确授权后使用云端变更机制。");
   }
 
   /**
@@ -460,39 +412,12 @@ export class PluginService {
    * user edits (D7); use {@link repairBuiltins} to force a rewrite.
    */
   async ensureBuiltinsMaterialized(): Promise<boolean> {
-    const writer = this.vaultWriter();
-    const target = `${this.pluginsFolder()}/builtins`;
-    if (await writer.folderExists(target)) return false;
-    const files: Map<string, Uint8Array> = new Map();
-    for (const skill of BUILTIN_SKILL_DOCS) {
-      files.set(`skills/${skill.name}/SKILL.md`, new TextEncoder().encode(skill.doc));
-    }
-    await writer.ensureFolder(`${target}/skills`);
-    for (const [rel, bytes] of files) {
-      await writer.writeFile(`${target}/${rel}`, bytes);
-    }
-    await writer.writeFile(
-      `${target}/plugin.json`,
-      scaffoldManifest(
-        "builtins",
-        "Built-in skills of the Agentic Chat plugin, materialized as an editable Agent Plugins package.",
-      ),
-    );
-    await writer.writeFile(
-      `${target}/README.md`,
-      "This package holds the plugin's built-in skills as a real Agent Plugins package. " +
-        "Edit the SKILL.md files here to customize them; the package is only (re)created when it is missing. " +
-        "Use **Repair built-ins** in the Resources tab to restore the originals.\n",
-    );
-    this.invalidate();
-    return true;
+    throw new Error("本地 Skill 创建与迁移已停用，请明确授权后使用云端变更机制。");
   }
 
   /** Recreate the `builtins` package from scratch (Repair button). Also restores `my-skills` when missing. */
   async repairBuiltins(): Promise<void> {
-    await this.vaultWriter().removeFolder(`${this.pluginsFolder()}/builtins`);
-    await this.ensureBuiltinsMaterialized();
-    await this.ensureMySkillsMaterialized();
+    throw new Error("本地 Skill 创建与迁移已停用，请明确授权后使用云端变更机制。");
   }
 
   /**
@@ -503,31 +428,7 @@ export class PluginService {
    * self-heals a half-written package (missing plugin.json or README).
    */
   async ensureMySkillsMaterialized(): Promise<boolean> {
-    const writer = this.vaultWriter();
-    const target = `${this.pluginsFolder()}/${USER_SKILLS_PACKAGE}`;
-    await writer.ensureFolder(target);
-    let created = false;
-    if (!(await this.vaultFileExists(`${target}/plugin.json`))) {
-      await writer.writeFile(
-        `${target}/plugin.json`,
-        scaffoldManifest(
-          USER_SKILLS_PACKAGE,
-          "Your personal skill collection. Add skills here as skills/<name>/SKILL.md; this package is never overwritten.",
-        ),
-      );
-      created = true;
-    }
-    if (!(await this.vaultFileExists(`${target}/README.md`))) {
-      await writer.writeFile(
-        `${target}/README.md`,
-        "This is your personal skill collection. Each `skills/<name>/SKILL.md` you add here becomes " +
-          "an agent skill (the skill `name` frontmatter must match its folder name). " +
-          "The plugin only creates this package when it is missing and never overwrites your edits.\n",
-      );
-      created = true;
-    }
-    if (created) this.invalidate();
-    return created;
+    throw new Error("本地 Skill 创建与迁移已停用，请明确授权后使用云端变更机制。");
   }
 
   /** True when a vault file exists in the tree or on disk (stale-tree safe). */
@@ -548,41 +449,8 @@ export class PluginService {
    * Only when the package is absent (never overwrites user edits); returns
    * false when there is nothing to preserve.
    */
-  async materializeLegacySkills(folders: string[]): Promise<boolean> {
-    const writer = this.vaultWriter();
-    const target = `${this.pluginsFolder()}/legacy-skills`;
-    if (await writer.folderExists(target)) return false;
-    const skills = await collectLegacyVaultSkills(this.app, folders);
-    if (skills.length === 0) return false;
-
-    const files: Map<string, Uint8Array> = new Map();
-    const usedDirs = new Set<string>();
-    for (const skill of skills) {
-      const dir = uniqueSkillDir(slugifyPluginName(skill.name) || "skill", usedDirs);
-      usedDirs.add(dir);
-      const description = skill.description.trim() || `${dir} skill.`;
-      const doc = `---\nname: ${JSON.stringify(dir)}\ndescription: ${JSON.stringify(description)}\n---\n\n${skill.body.trim()}\n`;
-      files.set(`skills/${dir}/SKILL.md`, new TextEncoder().encode(doc));
-    }
-
-    await writer.ensureFolder(`${target}/skills`);
-    for (const [rel, bytes] of files) {
-      await writer.writeFile(`${target}/${rel}`, bytes);
-    }
-    await writer.writeFile(
-      `${target}/plugin.json`,
-      scaffoldManifest(
-        "legacy-skills",
-        "Skills from the vault skills/templates folders, migrated when Agent Plugins became the single source of truth.",
-      ),
-    );
-    await writer.writeFile(
-      `${target}/README.md`,
-      "This package holds the skills that used to live in the settings' Skills folder / Prompt templates folder. " +
-        "Edit or remove it freely; the migration only creates it once and never overwrites your edits.\n",
-    );
-    this.invalidate();
-    return true;
+  async materializeLegacySkills(_folders: string[]): Promise<boolean> {
+    throw new Error("本地 Skill 创建与迁移已停用，请明确授权后使用云端变更机制。");
   }
 
   /**
@@ -904,15 +772,6 @@ function decodeUtf8(bytes: Uint8Array): string {
 }
 
 /** First free directory name in `usedDirs`: `base`, then `base-2`, `base-3`, ... */
-function uniqueSkillDir(base: string, usedDirs: Set<string>): string {
-  let dir = base;
-  let suffix = 2;
-  while (usedDirs.has(dir)) {
-    dir = `${base}-${suffix}`;
-    suffix += 1;
-  }
-  return dir;
-}
 
 /** Copy a record without `key` (no in-place mutation of the settings object). */
 function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {

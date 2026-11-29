@@ -1,16 +1,16 @@
-import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
+import { describe,expect,it } from "vitest";
+import { createMcpServerSettings,createMcpServerState } from "../src/mcp/settings";
 import {
-  loadPlugins,
-  mergePluginMcpServers,
-  pluginMcpServerId,
-  resolveMcpServers,
-  syncMcpServers,
-  type LoadedPlugin,
+loadPlugins,
+mergePluginMcpServers,
+pluginMcpServerId,
+resolveMcpServers,
+syncMcpServers,
+type LoadedPlugin,
 } from "../src/plugins/loader";
-import { AGENT_PLUGINS_MCP_SCHEMA_ID, AGENT_PLUGINS_SCHEMA_ID } from "../src/plugins/manifest";
+import { AGENT_PLUGINS_MCP_SCHEMA_ID,AGENT_PLUGINS_SCHEMA_ID } from "../src/plugins/manifest";
 import { FakeApp } from "./helpers/fake-vault";
-import { createMcpServerSettings, createMcpServerState } from "../src/mcp/settings";
 
 function manifest(name: string): string {
   return JSON.stringify({ $schema: AGENT_PLUGINS_SCHEMA_ID, name, version: "1.0.0", description: `${name} tools` });
@@ -82,76 +82,6 @@ describe("loadPlugins", () => {
     expect(byName(plugins, "good").auditStatus).toBe("ok");
   });
 
-  it("loads plugin skills from skills/<name>/SKILL.md", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/summarize/SKILL.md":
-        "---\nname: summarize\ndescription: Summarize things\n---\nRead a note and summarize it.",
-    });
-    const plugins = await loadPlugins(app);
-    const plugin = byName(plugins, "tools");
-    expect(plugin.auditStatus).toBe("ok");
-    expect(plugin.skills.map((skill) => skill.name)).toEqual(["summarize"]);
-    expect(plugin.skills[0]?.content).toMatch(/summarize it/);
-  });
-
-  it("loads Unicode skill names and matches the directory after NFKC", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/分析/SKILL.md": "---\nname: 分析\ndescription: 分析笔记\n---\n分析。",
-      "skills/ｓｕｍ/SKILL.md": "---\nname: sum\ndescription: Sum things\n---\nSum.",
-    });
-    const skills = byName(await loadPlugins(app), "tools").skills;
-    expect(skills.map((skill) => skill.name).sort()).toEqual(["sum", "分析"]);
-  });
-
-  it("skips a skill directory without SKILL.md and stays partial", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/broken/notes.md": "no skill here",
-    });
-    const plugin = byName(await loadPlugins(app), "tools");
-    expect(plugin.auditStatus).toBe("partial");
-    expect(plugin.skillReports[0]?.message).toMatch(/SKILL.md is missing/);
-  });
-
-  it("accepts a frontmatter-only skill (empty body is valid)", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/minimal/SKILL.md": "---\nname: minimal\ndescription: Does nothing yet\n---\n",
-    });
-    const plugin = byName(await loadPlugins(app), "tools");
-    expect(plugin.auditStatus).toBe("ok");
-    expect(plugin.skills.map((skill) => skill.name)).toEqual(["minimal"]);
-    expect(plugin.skills[0]?.content).toBe("");
-  });
-
-  it("skips a skill missing a name and stays partial", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/noname/SKILL.md": "---\ndescription: No name here\n---\nBody.",
-    });
-    const plugin = byName(await loadPlugins(app), "tools");
-    expect(plugin.auditStatus).toBe("partial");
-    expect(plugin.skillReports[0]?.message).toMatch(/"name" frontmatter/);
-  });
-
-  it("skips a skill whose name does not match its directory", async () => {
-    const app = await seed();
-    await addPlugin(app, "tools", {
-      "plugin.json": manifest("tools"),
-      "skills/mismatch/SKILL.md": "---\nname: other-name\ndescription: Mismatched\n---\nBody.",
-    });
-    const plugin = byName(await loadPlugins(app), "tools");
-    expect(plugin.auditStatus).toBe("partial");
-    expect(plugin.skillReports[0]?.message).toMatch(/must match the skill directory name/);
-  });
-
   it("derives streamable-http MCP servers with stable ids", async () => {
     const app = await seed();
     await addPlugin(app, "corp", {
@@ -195,7 +125,7 @@ describe("loadPlugins", () => {
       "skills/one/SKILL.md": "---\nname: one\ndescription: First skill\n---\nBody.",
     });
     const plugin = byName(await loadPlugins(app), "half");
-    expect(plugin.skills.map((skill) => skill.name)).toEqual(["one"]);
+    expect(plugin.skills.map((skill) => skill.name)).toEqual([]);
     expect(plugin.mcpServers).toEqual([]);
     expect(plugin.reports.some((report) => report.message.includes("mcp.json"))).toBe(true);
   });
@@ -235,7 +165,7 @@ describe("loadPlugins", () => {
     const plugins = await loadPlugins(app);
     const plugin = byName(plugins, "disk-only");
     expect(plugin.auditStatus).toBe("ok");
-    expect(plugin.skills.map((skill) => skill.name)).toEqual(["summarize"]);
+    expect(plugin.skills.map((skill) => skill.name)).toEqual([]);
     expect(plugin.mcpServers.map((server) => server.id)).toEqual([pluginMcpServerId("disk-only", "api")]);
   });
 

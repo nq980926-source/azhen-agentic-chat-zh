@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
 import type { App } from "obsidian";
-import { DEFAULT_SETTINGS, type AgenticChatSettings } from "../src/settings";
-import { mergeSettings } from "../src/settings-schema";
-import { PluginService } from "../src/plugins/service";
+import { describe,expect,it } from "vitest";
 import { pluginMcpServerId } from "../src/plugins/loader";
-import { FakeApp, FakeVault } from "./helpers/fake-vault";
+import { PluginService } from "../src/plugins/service";
+import { DEFAULT_SETTINGS,type AgenticChatSettings } from "../src/settings";
+import { mergeSettings } from "../src/settings-schema";
+import { FakeApp,FakeVault } from "./helpers/fake-vault";
 
 function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSettings {
   return {
@@ -18,6 +18,12 @@ function settings(overrides: Partial<AgenticChatSettings> = {}): AgenticChatSett
 function svcFor(app: App, current: AgenticChatSettings, onSave?: () => void | Promise<void>) {
   return new PluginService(app, () => current, onSave);
 }
+
+async function seedPackage(service: PluginService, input: { name: string; description: string; body: string }) {
+  const text = JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: input.name, version: "1.0.0", description: input.description });
+  return service.installFromTree(new Map([["plugin.json", new TextEncoder().encode(text)]]), "test fixture");
+}
+
 async function seed(): Promise<{ app: App; vault: FakeVault; current: AgenticChatSettings; service: PluginService }> {
   const app = new FakeApp();
   await app.vault.createFolder(".agentic-plugins");
@@ -29,7 +35,7 @@ async function seed(): Promise<{ app: App; vault: FakeVault; current: AgenticCha
 describe("PluginService.removeFolder dot-folder guard (issue #133)", () => {
   it("deletes a plugin whose folder is on disk but not in vault tree (dot-folder indexed gap)", async () => {
     const { app, vault, service } = await seed();
-    await service.scaffoldSkill({ name: "alpha", description: "d", body: "# x" });
+    await seedPackage(service, { name: "alpha", description: "d", body: "# x" });
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/alpha")).not.toBeNull();
     vault.hideFolderFromTree(".agentic-plugins/alpha");
     expect(app.vault.getAbstractFileByPath(".agentic-plugins/alpha")).toBeNull();
@@ -42,7 +48,7 @@ describe("PluginService.removeFolder dot-folder guard (issue #133)", () => {
 
   it("returns false and still prunes settings when folder already absent (externally deleted)", async () => {
     const { app, current, service } = await seed();
-    await service.scaffoldSkill({ name: "beta", description: "d", body: "# x" });
+    await seedPackage(service, { name: "beta", description: "d", body: "# x" });
     // Simulate external delete before Remove
     await (app as unknown as { vault: FakeVault }).vault.adapter.rmdir(".agentic-plugins/beta", true);
     expect(await app.vault.adapter.exists(".agentic-plugins/beta")).toBe(false);
@@ -57,12 +63,12 @@ describe("PluginService.removeFolder dot-folder guard (issue #133)", () => {
 
   it("swallows ENOENT from adapter.rmdir and returns false", async () => {
     const { vault, service } = await seed();
-    await service.scaffoldSkill({ name: "gamma", description: "d", body: "# x" });
+    await seedPackage(service, { name: "gamma", description: "d", body: "# x" });
     vault.hideFolderFromTree(".agentic-plugins/gamma");
     vault.setRmdirError(".agentic-plugins/gamma", { code: "ENOENT", message: "ENOENT: no such file" });
     const existed = await service.removePackage("gamma", ".agentic-plugins/gamma");
     expect(existed).toBe(false);
-    await service.scaffoldSkill({ name: "delta", description: "d", body: "# x" });
+    await seedPackage(service, { name: "delta", description: "d", body: "# x" });
     vault.hideFolderFromTree(".agentic-plugins/delta");
     vault.setRmdirError(".agentic-plugins/delta", { code: "EACCES", message: "permission denied" });
     await expect(service.removePackage("delta", ".agentic-plugins/delta")).rejects.toThrow(/permission/);
@@ -113,8 +119,8 @@ describe("PluginService.removeFolder dot-folder guard (issue #133)", () => {
 
   it("cache lookup prefers rootPath over name to avoid wrong id pruning", async () => {
     const { app, current, service } = await seed();
-    await service.scaffoldSkill({ name: "plugin-a", description: "d", body: "# a" });
-    await service.scaffoldSkill({ name: "plugin-b", description: "d", body: "# b" });
+    await seedPackage(service, { name: "plugin-a", description: "d", body: "# a" });
+    await seedPackage(service, { name: "plugin-b", description: "d", body: "# b" });
     await service.reload();
     const idA = pluginMcpServerId("plugin-a", "srv");
     const idB = pluginMcpServerId("plugin-b", "srv");
@@ -134,7 +140,7 @@ describe("PluginService.removeFolder dot-folder guard (issue #133)", () => {
 describe("PluginService.reload orphan pruning", () => {
   it("prunes orphan enabled/sources/mcpState/perTool and legacy mcp.servers on reload", async () => {
     const { app, current, service } = await seed();
-    await service.scaffoldSkill({ name: "keep", description: "d", body: "# k" });
+    await seedPackage(service, { name: "keep", description: "d", body: "# k" });
     await service.reload();
     // Simulate plugin previously installed but now deleted externally
     const orphanId = pluginMcpServerId("orphan", "files");
@@ -158,7 +164,7 @@ describe("PluginService.reload orphan pruning", () => {
 
   it("does not prune mcpState for ids that are legacy user servers (isLegacyUser guard)", async () => {
     const { current, service } = await seed();
-    await service.scaffoldSkill({ name: "keep2", description: "d", body: "# k" });
+    await seedPackage(service, { name: "keep2", description: "d", body: "# k" });
     const legacyId = "legacy-user-id";
     current.plugins.mcpState[legacyId] = { id: legacyId, enabled: true, approval: "ask", authType: "none", authHeaderName: "", authHeaderValue: "", authHeaderValueSecretId: "", oauth: { clientId: "", clientSecret: "", clientSecretSecretId: "", authorizationEndpoint: "", tokenEndpoint: "", redirectUri: "", scope: "", accessToken: "", accessTokenSecretId: "", refreshToken: "", refreshTokenSecretId: "", expiresAt: 0, dynamicClientRegistration: false, registeredRedirectUri: "" }, knownTools: [], enabledTools: [], disabledTools: [], lastUrl: "https://legacy.example.com" } as unknown as typeof current.plugins.mcpState[string];
     current.mcp.servers.push({ id: legacyId, name: "legacy", url: "https://legacy.example.com/mcp", enabled: true, approval: "ask", authType: "none", authHeaderName: "", authHeaderValue: "", authHeaderValueSecretId: "", oauth: { clientId: "", clientSecret: "", clientSecretSecretId: "", authorizationEndpoint: "", tokenEndpoint: "", redirectUri: "", scope: "", accessToken: "", accessTokenSecretId: "", refreshToken: "", refreshTokenSecretId: "", expiresAt: 0, dynamicClientRegistration: false, registeredRedirectUri: "" }, knownTools: [], enabledTools: [], disabledTools: [], headers: {}, source: "user" } as unknown as typeof current.mcp.servers[number]);
@@ -168,7 +174,7 @@ describe("PluginService.reload orphan pruning", () => {
 
   it("listExternallyDeletedPlugins returns plugins whose adapter.exists is false", async () => {
     const { app, service } = await seed();
-    await service.scaffoldSkill({ name: "to-delete", description: "d", body: "# x" });
+    await seedPackage(service, { name: "to-delete", description: "d", body: "# x" });
     await service.reload();
     expect(await service.listExternallyDeletedPlugins()).toHaveLength(0);
     await app.vault.adapter.rmdir(".agentic-plugins/to-delete", true);
@@ -178,7 +184,7 @@ describe("PluginService.reload orphan pruning", () => {
 
   it("loadPlugins merges adapter-discovered dot-folders not in tree", async () => {
     const { vault, service } = await seed();
-    await service.scaffoldSkill({ name: "visible", description: "d", body: "# v" });
+    await seedPackage(service, { name: "visible", description: "d", body: "# v" });
     vault.hideFolderFromTree(".agentic-plugins/visible");
     vault.addDiskOnlyFolder(".agentic-plugins/hidden-pkg");
     vault.addDiskOnlyFile(".agentic-plugins/hidden-pkg/plugin.json", JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", name: "hidden-pkg", version: "1.0.0" }));
