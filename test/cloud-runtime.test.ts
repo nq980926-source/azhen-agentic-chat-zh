@@ -24,7 +24,7 @@ function setup() {
     else if (req.method === "tools/list") result = { tools: ["list_files", "read_file"].map(name => ({ name, inputSchema: { type: "object", properties: {} } })) };
     else if (req.method === "tools/call") {
       const content = `---\nname: diary\ndescription: Cloud diary\n---\n${cloud.body}`;
-      result = { structuredContent: { status: "success", result: req.params.name === "list_files" ? { files: ["业务/diary/SKILL.md"], count: 1 } : { content, bytes: new TextEncoder().encode(content).length, sha256: sha256Hex(content) } } };
+      result = { structuredContent: { status: "success", result: req.params.name === "list_files" ? { files: [".agentic-plugins/azhen-business-skills/skills/diary/SKILL.md"], count: 1 } : { content, bytes: new TextEncoder().encode(content).length, sha256: sha256Hex(content) } } };
     }
     else throw Error("Unexpected Mock MCP method");
     return { status: 200, text: JSON.stringify({ jsonrpc: "2.0", id: req.id, result }), headers: {} };

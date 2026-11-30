@@ -8,7 +8,7 @@ import { sha256Hex } from "../src/utils/sha256";
 const doc = (body = "Current cloud rule") => `---\nname: diary\ndescription: Diary rules\n---\n${body}`;
 const ok = (result: unknown) => ({ structuredContent: { status: "success", result } });
 function fixture() {
-  const files: Record<string, string> = { "业务/skills/diary/SKILL.md": doc(), "业务/skills/diary/references/style.md": "line1\nline2\nline3" };
+  const files: Record<string, string> = { ".agentic-plugins/azhen-business-skills/skills/diary/SKILL.md": doc(), ".agentic-plugins/azhen-business-skills/skills/diary/references/style.md": "line1\nline2\nline3" };
   const call = vi.fn(async (name: string, args: Record<string, unknown>) => {
     if (name === "list_files") return ok({ files: Object.keys(files), count: Object.keys(files).length });
     const content = files[args.relative_path as string];
@@ -21,11 +21,11 @@ describe("cloud Skills", () => {
   it("discovers existing cloud folders and preserves parser metadata", async () => {
     const { source } = fixture();
     const skills = await source.discover();
-    expect(skills).toMatchObject([{ name: "diary", description: "Diary rules", content: "Current cloud rule", filePath: "业务/skills/diary/SKILL.md" }]);
+    expect(skills).toMatchObject([{ name: "diary", description: "Diary rules", content: "Current cloud rule", filePath: ".agentic-plugins/azhen-business-skills/skills/diary/SKILL.md" }]);
   });
   it("supports the existing Chinese business Skill names in discovery and tool schemas", async () => {
     const { source, files } = fixture();
-    files["业务/skills/diary/SKILL.md"] = doc().replace("name: diary", "name: 阿斟日记");
+    files[".agentic-plugins/azhen-business-skills/skills/diary/SKILL.md"] = doc().replace("name: diary", "name: 阿斟日记");
     const skills = await source.discover();
     const [load, unload] = createSkillLoadTools(skills, new SkillLoadRegistry(), source);
     expect((load.parameters as { properties: { name: { pattern?: string } } }).properties.name.pattern).toBeUndefined();
@@ -80,9 +80,9 @@ describe("cloud Skills", () => {
   });
   it("rejects duplicates, malformed docs and unreadable files atomically", async () => {
     const { source, files } = fixture();
-    files["other/SKILL.md"] = doc();
+    files[".agentic-plugins/azhen-business-skills/skills/other/SKILL.md"] = doc();
     await expect(source.discover()).rejects.toThrow();
-    files["other/SKILL.md"] = "no frontmatter";
+    files[".agentic-plugins/azhen-business-skills/skills/other/SKILL.md"] = "no frontmatter";
     await expect(source.discover()).rejects.toThrow();
   });
   it("rejects a local-only skill even if supplied by an old caller", async () => {

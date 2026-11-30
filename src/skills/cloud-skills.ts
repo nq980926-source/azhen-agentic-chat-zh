@@ -4,6 +4,8 @@ import type { Skill } from "./skill-prompt";
 import { parseSkillMarkdown } from "./skill-format";
 import { resolveSkillResourcePath } from "./skills";
 
+export const CLOUD_BUSINESS_SKILL_ROOT = ".agentic-plugins/azhen-business-skills/skills";
+
 export type CloudSkillCall = (name: string, args: Record<string, unknown>) => Promise<McpCallToolResult>;
 type JsonObject = Record<string, unknown>;
 
@@ -39,7 +41,9 @@ export class CloudSkills {
     return new CloudSkills((name, args) => client.callTool(name, args));
   }
   async text(path: string): Promise<string> {
-    const result = payload(await this.call("read_file", { relative_path: cloudPath(path) }));
+    const safePath = cloudPath(path);
+    if (!safePath.startsWith(`${CLOUD_BUSINESS_SKILL_ROOT}/`)) throw Error("Skill 路径不在获准的云端业务目录内。");
+    const result = payload(await this.call("read_file", { relative_path: safePath }));
     if (typeof result.content !== "string" || result.truncated || result.partial || result.complete === false) throw Error("云端 Skill 正文不完整。");
     if (result.bytes !== new TextEncoder().encode(result.content).length || result.sha256 !== sha256Hex(result.content)) throw Error("云端 Skill 内容校验失败或不完整。");
     return result.content;
@@ -47,9 +51,9 @@ export class CloudSkills {
   async discover(): Promise<Skill[]> {
     // Reuse existing folders: no new cloud layout or writes. Listing is complete
     // or rejected; trash/backups never become active rules.
-    const result = payload(await this.call("list_files", { directory: "." }));
+    const result = payload(await this.call("list_files", { directory: CLOUD_BUSINESS_SKILL_ROOT }));
     if (!Array.isArray(result.files) || result.files.some(p => typeof p !== "string") || result.count !== result.files.length) throw Error("云端 Skill 索引不完整。");
-    const paths = (result.files as string[]).filter(p => p.endsWith("/SKILL.md") && !p.split("/").some(s => s === "删除" || [".obsidian", ".git", ".trash", ".backups"].includes(s)));
+    const paths = (result.files as string[]).filter(p => p.startsWith(`${CLOUD_BUSINESS_SKILL_ROOT}/`) && p.endsWith("/SKILL.md") && !p.split("/").some(s => s === "删除" || [".obsidian", ".git", ".trash", ".backups"].includes(s)));
     const skills: Skill[] = [];
     for (const path of paths) {
       const parsed = parseSkillMarkdown(await this.text(path), path);

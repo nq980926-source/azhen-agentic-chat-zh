@@ -6,7 +6,7 @@ Obsidian 中的 AI 聊天插件，Windows 与 Android 共用同一安装包。
 
 ## 云端 Skill
 
-复用现有 Knowledge MCP 的目录列举、文件读取、审批、哈希和变更保护机制。沿用云端已有目录，发现其中的 `SKILL.md`；支持 `read_skill`、`load_skill`、`unload_skill`、`read_skill_file` 与 Skill 目录内的文本参考资料。新开对话会刷新索引；读取失败或结果不完整时明确提示，普通聊天仍可继续，无本地或过期缓存兜底。
+复用现有 Knowledge MCP 的目录列举、文件读取、审批、哈希和变更保护机制。仅在现有云端业务目录 `.agentic-plugins/azhen-business-skills/skills/` 内发现 `SKILL.md`，不扫描 Knowledge 根目录、其它备份或临时目录；支持 `read_skill`、`load_skill`、`unload_skill`、`read_skill_file` 与 Skill 目录内的文本参考资料。新开对话会刷新索引；读取失败或结果不完整时明确提示，普通聊天仍可继续，无本地或过期缓存兜底。
 
 不合并本地插件 Skill 或内置 Skill，不自动创建、迁移或上传本地 Skill。云端变更（含 Skill、批量提交、移动、删除及恢复）逐次要求用户明确授权，不接受常驻允许绕过。
 
@@ -18,7 +18,7 @@ Obsidian 中的 AI 聊天插件，Windows 与 Android 共用同一安装包。
 
 ## BRAT 测试版
 
-仓库：`nq980926-source/azhen-agentic-chat-zh`。在 BRAT 中指定测试版本 `0.51.30-cloud-test.1`。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。正式版及 Latest 保持 0.51.29。
+仓库：`nq980926-source/azhen-agentic-chat-zh`。在 BRAT 中指定测试版本 `0.51.30-cloud-test.2`。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。正式版及 Latest 保持 0.51.29。
 
 真实云端 Skill 是否就位须单独核实；Mock 测试不代表生产云端验收通过。若尚未就位，应先由用户明确批准迁移，不自动上传、覆盖或删除任何云端文件。
 

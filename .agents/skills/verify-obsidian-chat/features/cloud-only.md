@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-Knowledge MCP is the sole business knowledge and Skill source. Local file tools, local Skill creation/import/migration, local/cloud switching and COS functionality are retired. User-selected images, pasted text, internal sessions and image-store behavior remain.
+Knowledge MCP is the sole business knowledge and Skill source. Discovery is restricted to `.agentic-plugins/azhen-business-skills/skills/`, including a boundary check on returned paths. Local file tools, local Skill creation/import/migration, local/cloud switching and COS functionality are retired. User-selected images, pasted text, internal sessions and image-store behavior remain.
 
 ## How to get to it (user view)
 
@@ -16,6 +16,7 @@ Run the isolated Obsidian cloud-only e2e spec. It uses no production cloud acces
 
 | entry point | source | proof | status |
 |---|---|---|---|
+| Business-only cloud discovery | `src/skills/cloud-skills.ts:1` | `test/cloud-skill-scope.test.ts:1` | `partial` |
 | Parent and child file boundary, cloud Plan reads | `src/agent/cloud-boundary.ts:1` | `test/cloud-authorization.test.ts:1` | `partial` |
 | Index, body, references, hashes and path confinement | `src/skills/cloud-skills.ts:1` | `test/cloud-skills.test.ts:1` | `partial` |
 | New conversation and /skill freshness | `src/agent/agent-service.ts:1` | `test/cloud-runtime.test.ts:1` | `partial` |
