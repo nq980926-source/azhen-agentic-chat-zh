@@ -149,7 +149,11 @@ export class ObsidianSessionManager {
     const listing = await this.adapter.list(this.sessionDir);
     const sessionFiles = listing.files.filter((path) => path.endsWith(".jsonl"));
     const sessions: Array<SessionFileInfo | null> = [];
-    for (const path of sessionFiles) sessions.push(await this.readSessionInfo(path));
+    // Android file bridge round trips dominate cold history discovery. Bound
+    // concurrency (and peak decoded text) while preserving input/tie ordering.
+    for (let offset = 0; offset < sessionFiles.length; offset += 4) {
+      sessions.push(...await Promise.all(sessionFiles.slice(offset, offset + 4).map(path => this.readSessionInfo(path))));
+    }
     return sessions
       .filter((session): session is SessionFileInfo => session !== null)
       .sort((left, right) => right.modifiedTime - left.modifiedTime)

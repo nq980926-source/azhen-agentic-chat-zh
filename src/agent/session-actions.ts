@@ -77,7 +77,21 @@ export class AgentSessionActions {
   async ensureSessionAgent(): Promise<void> {
     return this.sessionSwaps.enqueue(async (setPhase) => {
       if (this.options.activation.currentAgent) return;
-      await this.loadIntoNewAgent(setPhase, () => this.options.sessions.continueRecent());
+      setPhase("loading");
+      // No live agent exists on this startup path. Independent history reads
+      // and cloud discovery can overlap without moving an active transcript.
+      const [resources, recent] = await Promise.allSettled([
+        this.options.activation.prepareResources(),
+        this.options.sessions.continueRecent(),
+      ]);
+      // Keep the swap queue occupied until both operations settle, even on
+      // failure: a late history load must not replace a newer session pointer.
+      if (resources.status === "rejected") throw resources.reason;
+      if (recent.status === "rejected") throw recent.reason;
+      const { messages } = recent.value;
+      this.options.activation.detachAgent();
+      setPhase("activating");
+      await this.activateSession(messages);
     });
   }
 

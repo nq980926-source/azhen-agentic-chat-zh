@@ -35,3 +35,7 @@ The plugin supports desktop and mobile. Desktop file safety uses the guard `if (
 OAuth sign-in uses a localhost callback on desktop and an `obsidian://agentic-chat-mcp-oauth` callback on mobile when the provider supports app redirects. Providers that require localhost redirects still require Obsidian desktop sign-in or bearer/static-header auth.
 
 本版本按会话复用云端 Skill 轻量索引，新对话重新发现；正文按需校验读取，工具以 `knowledge-mcp://` 明确标注来源。诊断与性能对照见 [test.3 修正报告](docs/releases/0.51.30-cloud-test.3.md)。
+
+## Android 冷启动测试版
+
+BRAT 可指定 `0.51.31-startup-test.1`。聊天页恢复不再阻塞工作区布局，保留上次选择的笔记或工作台，活动聊天页后台准备云端资源及会话。正式版和 Latest 仍为 0.51.30。计时、样本条件及限制见 [冷启动专项报告](docs/releases/0.51.31-startup-test.1.md)。

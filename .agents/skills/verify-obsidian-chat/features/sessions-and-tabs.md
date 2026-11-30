@@ -65,7 +65,7 @@ await $(".agentic-chat-session-list").waitForExist();
 | Reload a persisted session | `src/ui/chat-view.ts:1` | `test/e2e/specs/runtime-behavior.e2e.ts:163` | `covered` |
 | Send waits for an in-flight session swap | `src/agent/session-actions.ts:63` | `test/agent-service.test.ts:1` | `partial` |
 | Failed swap restores the previous session or recovers on next send | `src/agent/session-actions.ts:273` | `test/session-actions.test.ts:242`; `test/session-actions.test.ts:267` | `partial` |
-| A queued prompt is dropped on session change | `src/ui/session-activation-coordinator.ts:86`; `src/ui/chat-view.ts:1` | `test/chat-view-lifecycle.test.ts:7`; `test/chat-view-lifecycle.test.ts:118` | `partial` |
+| A queued prompt is dropped on session change | `src/ui/session-activation-coordinator.ts:87`; `src/ui/chat-view.ts:1` | `test/chat-view-lifecycle.test.ts:7`; `test/chat-view-lifecycle.test.ts:118` | `partial` |
 | A queued prompt flushes once the swap is live | `src/ui/chat-view.ts:1` | `test/chat-view-lifecycle.test.ts:63` | `partial` |
 | Compaction rewrite rejects a changed session | `src/agent/compaction-runtime.ts:248` | `test/compaction-runtime.test.ts:354`; `test/session-invariants.test.ts:1` | `partial` |
 | A slow append stays in its original session file | `src/session/session-manager.ts:265` | `test/session-invariants.test.ts:1` | `partial` |

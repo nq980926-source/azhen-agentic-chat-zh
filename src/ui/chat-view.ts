@@ -248,6 +248,7 @@ export class ChatView extends ItemView {
   private androidViewportFrame: number | null = null;
   private androidViewportCleanup: (() => void) | null = null;
   private closed = true;
+  private initialSessionPreparation?: () => void;
   private shortcutOpening = false;
   private pendingShortcutTab?: ChatTab;
 
@@ -302,19 +303,31 @@ export class ChatView extends ItemView {
     // Keep the auto-attached active note in sync as the focused leaf/file changes.
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.syncActiveNote()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.syncActiveNote()));
-    await this.createSessionActivationCoordinator().initializeActiveSession(
-      () => this.service.initialize(),
-      (error) =>
-        new Notice(
-          t("chat.status.agentError", {
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        ),
-    );
+    const initialTab = this.tabs[0];
+    let preparing = false;
+    const prepare = () => {
+      if (preparing || this.closed || !this.app.workspace.layoutReady || this.app.workspace.activeLeaf !== this.leaf || this.tabs[this.activeTabIndex] !== initialTab) return;
+      preparing = true;
+      // Do not return this promise to Workspace.onLayoutReady: local layout
+      // restoration is independent of cloud availability and history I/O.
+      void this.createSessionActivationCoordinator().initializeActiveSession(
+        () => initialTab.service.initialize(),
+        error => new Notice(t("chat.status.agentError", { message: error instanceof Error ? error.message : String(error) })),
+        () => this.isLiveTab(initialTab),
+      ).then(() => {
+        if (this.isLiveTab(initialTab) && this.activeQuery) this.updateAutocomplete();
+      });
+    };
+    this.initialSessionPreparation = prepare;
+    this.registerEvent(this.app.workspace.on("active-leaf-change", prepare));
+    this.app.workspace.onLayoutReady(() => { prepare(); });
+    this.syncChrome();
+    this.syncTabStrip();
   }
 
   async onClose(): Promise<void> {
     this.closed = true;
+    this.initialSessionPreparation = undefined;
     this.pendingShortcutTab?.service.abort();
     this.pendingShortcutTab?.service.dispose();
     this.androidViewportCleanup?.();
@@ -426,6 +439,7 @@ export class ChatView extends ItemView {
 
   /** Re-render the transcript + chrome for the active tab (after a switch/close). */
   private renderActiveTab(): void {
+    this.initialSessionPreparation?.();
     this.createSessionActivationCoordinator().renderActiveTab();
     // Chips depend on the tab state just restored by loadActiveState(); the
     // coordinator only syncs chrome, so re-render them here or a queued-prompt
@@ -2061,6 +2075,14 @@ export class ChatView extends ItemView {
   private async handleSlashCommand(raw: string): Promise<boolean> {
     const input = parseSlashInput(raw);
     const { word, argString, command } = input;
+    // The shell is usable before its cloud catalog finishes. Resolve only
+    // catalog-dependent commands after joining that preparation; local UI
+    // commands such as /model and /style remain immediately available.
+    if (!command || command.name === "skill" || command.name === "agent") {
+      const tab = this.activeTab;
+      await tab.service.initialize();
+      if (!this.isLiveTab(tab)) return true;
+    }
     if (!command) {
       // A bare /<skill-name> runs that skill directly (built-in commands take
       // precedence — a shadowed skill stays reachable via /skill <name>).

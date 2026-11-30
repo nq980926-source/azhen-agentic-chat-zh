@@ -90,12 +90,8 @@ export default class AgenticChatPlugin extends Plugin {
     initPricingCache(this.app, this);
 
     this.registerView(VIEW_TYPE_AGENT_CHAT, (leaf) => new ChatView(leaf, this));
-    if (Platform.isMobile) {
-      // Layout restoration runs once, before the user starts navigating. Reuse a
-      // restored chat leaf or migrate it into a full-width root tab; do not
-      // continuously pull the user back after they switch to a note.
-      this.app.workspace.onLayoutReady(() => void this.activateView());
-    }
+    // Restore the user's selected page. Explicit chat commands still open a
+    // full-width mobile tab; startup must not activate a deferred chat leaf.
     this.registerObsidianProtocolHandler(MCP_OAUTH_OBSIDIAN_PROTOCOL_ACTION, (params) => {
       if (!this.mcpOAuthCallbacks.handleProtocolCallback(params)) {
         new Notice(t("main.notice.oauthNoFlow"));

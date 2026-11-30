@@ -2,6 +2,7 @@ import {describe,it,expect,vi} from "vitest";
 import { ChatView } from "../src/ui/chat-view";
 import { AgentSessionActions } from "../src/agent/session-actions";
 import { ObsidianSessionManager } from "../src/session/session-manager";
+import { SessionActivationCoordinator } from "../src/ui/session-activation-coordinator";
 import { MemoryAdapter } from "./helpers/memory-adapter";
 const tick=()=>new Promise(r=>setTimeout(r,0));
 function viewFixture(){
@@ -31,4 +32,22 @@ describe("Android startup critical-path witnesses",()=>{
   const original=adapter.read.bind(adapter);let active=0,max=0;adapter.read=async path=>{active++;max=Math.max(max,active);await tick();try{return await original(path)}finally{active--}};
   expect(await manager.listSessions()).toHaveLength(8);expect(max).toBeGreaterThan(1);expect(max).toBeLessThanOrEqual(4);
  });
+ it("holds the startup swap queue until a late history read settles after failure",async()=>{
+  let release!:()=>void;const gate=new Promise<void>(r=>{release=r});let settled=false;
+  const actions=new AgentSessionActions({sessions:{continueRecent:async()=>{await gate;return {messages:[],info:{}}}} as never,activation:{currentAgent:null,prepareResources:async()=>{throw Error("resource failed")},detachAgent:()=>{},activate:async()=>{}} as never,notifyChange:()=>{}});
+  const pending=actions.ensureSessionAgent().catch(error=>{settled=true;return error});await tick();expect(settled).toBe(false);release();expect((await pending).message).toBe("resource failed");
+ });
+
+ it("resolves a bare Skill command against the initialized cloud index",async()=>{
+  let ready=false,release!:()=>void;const gate=new Promise<void>(r=>{release=r});const service={initialize:async()=>{await gate;ready=true},getSkills:()=>ready?[{name:"diary"}]:[]};const tab={service};const runSkill=vi.fn(async()=>{});
+  const view=Object.assign(Object.create(ChatView.prototype),{tabs:[tab],activeTabIndex:0,closed:false,runSkill});
+  let finished=false;const pending=view.handleSlashCommand("/diary").then((v:boolean)=>{finished=true;return v});await tick();try{expect(finished).toBe(false);}finally{release();}expect(await pending).toBe(true);expect(runSkill).toHaveBeenCalledWith("diary","","/diary");
+ });
+
+ it("does not render or notify after a pending initialization loses its view",async()=>{
+  let release!:()=>void;const gate=new Promise<void>(r=>{release=r});let current=true;const renderTranscript=vi.fn(),resetUsageNotifications=vi.fn(),onError=vi.fn();
+  const coordinator=new SessionActivationCoordinator({setMuteNotifications:()=>{},resetUsageNotifications,resetUiState:()=>{},messages:()=>[],renderTranscript,syncActiveNote:()=>{},syncTabStrip:()=>{},syncChrome:()=>{},flushQueuedPromptIfReady:()=>{}});
+  const pending=coordinator.initializeActiveSession(()=>gate,onError,()=>current);current=false;release();await pending;expect(renderTranscript).not.toHaveBeenCalled();expect(resetUsageNotifications).not.toHaveBeenCalled();expect(onError).not.toHaveBeenCalled();
+ });
+
 });

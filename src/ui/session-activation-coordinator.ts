@@ -67,16 +67,17 @@ export class SessionActivationCoordinator {
     this.renderActiveTab();
   }
 
-  async initializeActiveSession(initialize: () => Promise<void>, onError: (error: unknown) => void): Promise<void> {
+  async initializeActiveSession(initialize: () => Promise<void>, onError: (error: unknown) => void, isCurrent: () => boolean = () => true): Promise<void> {
     this.options.setMuteNotifications(true);
     try {
       await initialize();
-      this.options.resetUsageNotifications(true);
+      if (isCurrent()) this.options.resetUsageNotifications(true);
     } catch (error) {
-      onError(error);
+      if (isCurrent()) onError(error);
     } finally {
-      this.options.setMuteNotifications(false);
+      if (isCurrent()) this.options.setMuteNotifications(false);
     }
+    if (!isCurrent()) return;
     this.options.syncActiveNote();
     this.options.renderTranscript(this.options.messages());
     this.options.syncChrome();
