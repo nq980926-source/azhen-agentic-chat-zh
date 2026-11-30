@@ -26,6 +26,8 @@ export interface McpToolDetails {
 }
 
 export interface McpToolCreationOptions {
+  /** Share one live transport across discovery and tools in a runtime snapshot. */
+  clientForServer?: (server: McpServerSettings) => McpHttpClient;
   canExecute?: (localName: string) => boolean;
   onServerChanged?: (server: McpServerSettings) => void | Promise<void>;
   artifactStore?: ToolArtifactStoreLike;
@@ -140,7 +142,7 @@ async function discoverServerTools(
   options: McpToolCreationOptions,
 ): Promise<{ tools: AgentTool[]; diagnostic: McpServerDiagnostic }> {
   try {
-    const client = new McpHttpClient({ server, fetcher, onServerChanged: options.onServerChanged });
+    const client = options.clientForServer?.(server) ?? new McpHttpClient({ server, fetcher, onServerChanged: options.onServerChanged });
     const remoteTools = await client.listTools();
     const filtered = filterMcpToolsByGlobs(remoteTools, server.enabledTools ?? [], server.disabledTools ?? []);
     const usedNames = new Set<string>();
@@ -247,7 +249,7 @@ function createMcpTool(
     parameters,
     execute: async (_id, params, signal) => {
       if (options.canExecute && !options.canExecute(localName)) throw new Error("Local knowledge mode blocks this cloud knowledge tool.");
-      const client = new McpHttpClient({ server, fetcher, onServerChanged: options.onServerChanged });
+      const client = options.clientForServer?.(server) ?? new McpHttpClient({ server, fetcher, onServerChanged: options.onServerChanged });
       const result = await client.callTool(remoteTool.name, params as Record<string, unknown>, signal);
       const rendered = await renderMcpResult(result, {
         artifactStore: options.artifactStore,

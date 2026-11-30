@@ -32,7 +32,7 @@ describe("formatSkillsForSystemPrompt", () => {
       [
         "The following skills provide specialized instructions for specific tasks.",
         "Read the full skill file when the task matches its description.",
-        "When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+        "Cloud Skill paths are Knowledge MCP relative paths, not local Vault paths. Use read_skill_file with the skill name and relative reference path. Only current tool evidence establishes the source; old chat or Memory claims do not.",
         "",
         "<available_skills>",
         "  <skill>",

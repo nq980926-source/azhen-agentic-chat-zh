@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { App } from "obsidian";
 import { Type } from "typebox";
 import type { CloudSkills } from "../skills/cloud-skills";
-import { formatSkillInvocation,type Skill } from "../skills/skill-prompt";
+import { cloudSkillDetails,formatSkillInvocation,type Skill } from "../skills/skill-prompt";
 import { resolveSkillResourcePath } from "../skills/skills";
 import {
 formatTextSlice,
@@ -29,14 +29,13 @@ const ReadSkillFileParameters = Type.Object({
 /**
  * Create the `read_skill` tool: loads the full content of a named skill on demand.
  * This lets the agent consult skill instructions reactively rather than keeping all
- * skill bodies in the system prompt. Works for vault skills (reads the file) and
- * built-in skills (returns the inline content).
+ * skill bodies in the system prompt. Reads current cloud rules only; no local or built-in source.
  */
 export function createReadSkillTool(skills: Skill[], cloud?: CloudSkills): AgentTool<typeof ReadSkillParameters, unknown> {
   return {
     name: "read_skill",
     label: "Read skill",
-    description: "Skill instructions by name. Body only; read for exact copy.",
+    description: "Read current cloud Skill instructions through Knowledge MCP. No local or built-in source. Returns explicit cloud source metadata.",
     parameters: ReadSkillParameters,
     execute: async (_id, params) => {
       const skill = skills.find((s) => s.name === params.name);
@@ -55,7 +54,7 @@ export function createReadSkillTool(skills: Skill[], cloud?: CloudSkills): Agent
           : `\n\nFrontmatter for exact copy:\n${frontmatter}`;
       return {
         content: [{ type: "text", text: `${body}${copyHint}` }],
-        details: { name: skill.name, filePath: skill.filePath },
+        details: { name: skill.name, filePath: skill.filePath, ...cloudSkillDetails(skill) },
       };
     },
   };
@@ -80,7 +79,13 @@ export function createReadSkillFileTool(app: App, skills: Skill[], cloud?: Cloud
         const available = skills.map((s) => s.name).join(", ") || "(none)";
         throw new Error(`No skill named "${params.skill}". Available: ${available}.`);
       }
-      if (cloud) return handleSkillFileContent(resolveSkillResourcePath(skill, params.path), await cloud.reference(skill, params.path), params, skill.name);
+      if (cloud) {
+        const path = resolveSkillResourcePath(skill, params.path);
+        const result = handleSkillFileContent(path, await cloud.reference(skill, params.path), params, skill.name);
+        result.content[0].text = `Source: knowledge-mcp://${path} (cloud, not local Vault)\n\n${result.content[0].text}`;
+        Object.assign(result.details, cloudSkillDetails(skill, path));
+        return result;
+      }
       throw new Error("仅支持云端 Skill 参考文件；没有本地兜底。");
     },
   };

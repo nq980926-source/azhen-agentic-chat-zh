@@ -69,8 +69,8 @@ export class AgentParentConfigurationRuntime {
 
   async refresh(parentAgent: ParentAgentRuntime): Promise<void> {
     parentAgent.requireAgent();
-    await this.options.runtimeResources.reload();
-    await this.options.runtimeResources.refreshForPrompt?.();
+    if (this.options.runtimeResources.refreshForPrompt) await this.options.runtimeResources.refreshForPrompt();
+    else await this.options.runtimeResources.reload();
     parentAgent.refreshConfiguration();
     await this.options.sessions.ensureConfiguration();
   }

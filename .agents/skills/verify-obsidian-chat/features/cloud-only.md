@@ -16,6 +16,7 @@ Run the isolated Obsidian cloud-only e2e spec. It uses no production cloud acces
 
 | entry point | source | proof | status |
 |---|---|---|---|
+| Session reuse, concurrent reload and explicit cloud provenance | `src/agent/runtime-resource-state.ts:1` | `test/cloud-performance.test.ts:1`, `test/cloud-runtime-concurrency.test.ts:1`, `test/cloud-skill-index.test.ts:1` | `partial` |
 | Business-only cloud discovery | `src/skills/cloud-skills.ts:1` | `test/cloud-skill-scope.test.ts:1` | `partial` |
 | Parent and child file boundary, cloud Plan reads | `src/agent/cloud-boundary.ts:1` | `test/cloud-authorization.test.ts:1` | `partial` |
 | Index, body, references, hashes and path confinement | `src/skills/cloud-skills.ts:1` | `test/cloud-skills.test.ts:1` | `partial` |
@@ -25,4 +26,4 @@ Run the isolated Obsidian cloud-only e2e spec. It uses no production cloud acces
 
 ## Gotchas
 
-Last verified: 2026-11-29. E2E uses isolated desktop/mobile emulation, not a physical Android device. Mock tests do not establish that production Skill files exist. No local or expired Skill fallback. Historic azhen-photo references remain text without the former special renderer. Per-tool allow and YOLO never bypass fresh cloud mutation consent.
+Last verified: 2026-11-30. Android 16 real WebView received the exact adapter/runtime bundles in memory for read-only cloud and model timing; no installed phone files were replaced. E2E uses isolated desktop/mobile emulation, not a physical Android device. Mock tests do not establish that production Skill files exist. No local or expired Skill fallback. Historic azhen-photo references remain text without the former special renderer. Per-tool allow and YOLO never bypass fresh cloud mutation consent.

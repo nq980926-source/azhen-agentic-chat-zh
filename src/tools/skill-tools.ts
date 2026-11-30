@@ -1,4 +1,4 @@
-import { formatSkillInvocation } from "../skills/skill-prompt";
+import { cloudSkillDetails,formatSkillInvocation } from "../skills/skill-prompt";
 import { wrapToolOutput } from "./tool-output-wrapper";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
@@ -43,7 +43,7 @@ export function createLoadSkillTool(
   return {
     name: "load_skill",
     label: "Load skill",
-    description: "Load a skill's body into prompt for subsequent turns. Progressive disclosure.",
+    description: "Load current Knowledge MCP cloud Skill rules into this conversation. No local or built-in source.",
     parameters: LoadSkillParameters,
     execute: async (_id, params) => {
       const skill = requireSkill(skills, params.name);
@@ -54,7 +54,7 @@ export function createLoadSkillTool(
       if (registry.isLoaded(skill.name)) {
         return {
           content: [{ type: "text", text: `Skill "${skill.name}" refreshed.\n\n${wrapToolOutput(formatSkillInvocation(skill), "load_skill")}` }],
-          details: { name: skill.name, loaded: true, alreadyLoaded: true, loadedSkills: registry.names() },
+          details: { name: skill.name, loaded: true, alreadyLoaded: true, loadedSkills: registry.names(), ...cloudSkillDetails(skill) },
         };
       }
       registry.load(skill.name);
@@ -66,7 +66,7 @@ export function createLoadSkillTool(
             text: `Loaded skill "${skill.name}" (~${estTokens} tok).\n\n${wrapToolOutput(formatSkillInvocation(skill), "load_skill")}`,
           },
         ],
-        details: { name: skill.name, loaded: true, loadedSkills: registry.names() },
+        details: { name: skill.name, loaded: true, loadedSkills: registry.names(), ...cloudSkillDetails(skill) },
       };
     },
   };

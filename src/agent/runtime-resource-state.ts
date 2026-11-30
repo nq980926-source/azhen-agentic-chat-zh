@@ -55,6 +55,9 @@ export interface AgentRuntimeResourceStateOptions {
 export class AgentRuntimeResourceState {
   private resources: AgentRuntimeResources = EMPTY_AGENT_RUNTIME_RESOURCES;
   private reloadedAt: string | null = null;
+  private resourceKey: string | null = null;
+  private reloadInFlight?: Promise<AgentRuntimeResources>;
+  private generation = 0;
   private readonly toolBudgetState = createToolBudgetState();
   private readonly skillLoads = new SkillLoadRegistry();
   private readonly azhenMemory?: AzhenMemoryRuntime;
@@ -120,19 +123,51 @@ export class AgentRuntimeResourceState {
   }
 
   resetKnowledgeContext(): void {
+    this.generation += 1;
+    this.reloadInFlight = undefined;
+    this.resourceKey = null;
     this.resources = EMPTY_AGENT_RUNTIME_RESOURCES;
     this.skillLoads.prune(new Set());
     resetToolBudgetState(this.toolBudgetState);
   }
 
-  async reload(): Promise<AgentRuntimeResources> {
-    this.resources = await loadAgentRuntimeResources(
+  reload(): Promise<AgentRuntimeResources> {
+    if (this.reloadInFlight) return this.reloadInFlight;
+    const generation = this.generation;
+    const request = this.loadSnapshot(generation);
+    this.reloadInFlight = request;
+    void request.finally(() => { if (this.reloadInFlight === request) this.reloadInFlight = undefined; }).catch(() => {});
+    return request;
+  }
+
+  private configurationKey(): string {
+    const { mcp, network, plugins, approval, ignoredGlobs } = this.options.getSettings();
+    return JSON.stringify({ mcp, network, plugins, approval, ignoredGlobs });
+  }
+
+  private async loadSnapshot(generation: number, attempt = 0): Promise<AgentRuntimeResources> {
+    const configurationKey = this.configurationKey();
+    const resources = await loadAgentRuntimeResources(
       this.options.app,
       this.options.getSettings(),
       this.options.webFetch,
       this.options.saveSettings,
       this.options.artifactStore,
     );
+    // A reset invalidates an older in-flight snapshot as well as settled data.
+    if (generation !== this.generation) return this.resources;
+    if (configurationKey !== this.configurationKey()) {
+      // Never tag an old endpoint/permission snapshot with a new settings key.
+      // One retry also handles credentials rotated by the existing MCP client.
+      if (attempt === 0) return this.loadSnapshot(generation, 1);
+      this.resources = { ...EMPTY_AGENT_RUNTIME_RESOURCES, skillError: "运行配置在加载期间发生变化；本次未加载 Skill，请重试。" };
+      this.resourceKey = null;
+      this.skillLoads.clear();
+      new Notice(this.resources.skillError!, 10000);
+      return this.resources;
+    }
+    this.resources = resources;
+    this.resourceKey = configurationKey;
     if (this.resources.skillError) new Notice(this.resources.skillError, 10000);
     // Prune any loaded skill that disappeared (plugin disabled/removed)
     this.skillLoads.prune(new Set(this.resources.skills.map((s) => s.name)));
@@ -152,7 +187,38 @@ export class AgentRuntimeResourceState {
   }
 
   async refreshForPrompt(): Promise<void> {
-    await this.azhenMemory?.refreshContext();
+    const generation = this.generation;
+    const configurationKey = this.configurationKey();
+    await Promise.all([
+      this.refreshSkillsForPrompt(),
+      this.azhenMemory?.refreshContext(),
+    ]);
+    if (generation !== this.generation) return;
+    if (configurationKey !== this.configurationKey()) {
+      const retryKey = this.configurationKey();
+      await this.reload();
+      await this.refreshSkillsForPrompt();
+      if (generation !== this.generation) return;
+      if (retryKey !== this.configurationKey()) {
+        this.resetKnowledgeContext();
+        this.resources = { ...EMPTY_AGENT_RUNTIME_RESOURCES, skillError: "运行配置在刷新期间发生变化；本次未加载 Skill，请重试。" };
+        new Notice(this.resources.skillError!, 10000);
+      }
+    }
+  }
+
+  private async refreshSkillsForPrompt(): Promise<void> {
+    if (this.resourceKey !== this.configurationKey() || this.reloadInFlight || this.resources.skillError) await this.reload();
+    const cloud = this.resources.cloudSkills;
+    if (!cloud) return;
+    // Only actively injected rules need per-turn revalidation. Index metadata is
+    // scoped to this conversation and always replaced when a new one opens.
+    await Promise.all(this.skillLoads.names().map(async name => {
+      const skill = this.resources.skills.find(s => s.name === name);
+      if (!skill) return;
+      try { await cloud.refresh(skill); }
+      catch { this.skillLoads.unload(name); new Notice(`云端 Skill ${name} 读取失败，本轮已卸载；没有使用旧规则。`, 10000); }
+    }));
   }
 
   buildParentTools(

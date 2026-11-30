@@ -55,7 +55,7 @@ describe("real client/runtime cloud Skill integration (Mock HTTP)", () => {
       await service.invokeSkill("diary");
       expect(service.getError()).toContain("云端 Skill");
       expect(replay.calls).toHaveLength(0);
-      expect(service.getSkills()).toEqual([]);
+      expect(service.getSkills().every(skill => skill.content === "")).toBe(true);
     } finally { service.dispose(); }
   });
   it("builds a slash invocation from the refreshed cloud body", async () => {

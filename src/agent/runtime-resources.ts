@@ -127,6 +127,15 @@ export async function loadAgentRuntimeResources(
     }
     await onSettingsChanged?.();
   };
+  const clients = new Map<string, McpHttpClient>();
+  const clientForServer = (server: McpServerSettings): McpHttpClient => {
+    let client = clients.get(server.id);
+    if (!client) {
+      client = new McpHttpClient({ server, fetcher: createMcpFetcher(mcpProxySettings, webFetch!), onServerChanged: persistMcpServerChange });
+      clients.set(server.id, client);
+    }
+    return client;
+  };
   const mcp = webFetch
     ? await createMcpToolsWithDiagnostics(
         { ...settings.mcp, servers: mcpServers },
@@ -134,6 +143,7 @@ export async function loadAgentRuntimeResources(
         {
           onServerChanged: persistMcpServerChange,
           artifactStore,
+          clientForServer,
         },
       )
     : { tools: [], diagnostics: [] };
@@ -143,7 +153,8 @@ export async function loadAgentRuntimeResources(
     const server = candidates[0];
     if (["list_files", "read_file"].some(name => settings.approval.perTool[`mcp__${server.id}__${name}`] === "deny")) throw Error("云端 Skill 读取被用户设置禁止。");
     if (!mcp.diagnostics.some(d => d.serverId === server.id && d.status === "ok" && d.toolNames.includes("list_files") && d.toolNames.includes("read_file"))) throw Error("Knowledge MCP 读取工具不可用。");
-    cloudSkills = CloudSkills.fromClient(new McpHttpClient({ server, fetcher: createMcpFetcher(mcpProxySettings, webFetch), onServerChanged: persistMcpServerChange }));
+    const batchIndex = mcp.diagnostics.some(d => d.serverId === server.id && d.toolNames.includes("read_files")) && settings.approval.perTool[`mcp__${server.id}__read_files`] !== "deny";
+    cloudSkills = CloudSkills.fromClient(clientForServer(server), batchIndex);
     skills = await cloudSkills.discover();
     if (!skills.length) skillError = "云端没有可用 Skill，请先将规则放置到现有 Knowledge 目录。未使用本地规则。";
   } catch {

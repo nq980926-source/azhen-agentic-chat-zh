@@ -20,6 +20,8 @@
  * as an XML block by {@link formatSkillsForSystemPrompt}.
  */
 export interface Skill {
+  /** Transport identity; filePath remains the server-relative path. */
+  source?: "knowledge-mcp";
   /** Stable skill name used for lookup and model-visible listings. */
   name: string;
   /** Short model-visible description of when to use the skill. */
@@ -76,7 +78,7 @@ export function formatSkillsForSystemPrompt(skills: readonly Skill[]): string {
   const lines = [
     "The following skills provide specialized instructions for specific tasks.",
     "Read the full skill file when the task matches its description.",
-    "When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+    "Cloud Skill paths are Knowledge MCP relative paths, not local Vault paths. Use read_skill_file with the skill name and relative reference path. Only current tool evidence establishes the source; old chat or Memory claims do not.",
     "",
     "<available_skills>",
   ];
@@ -85,7 +87,8 @@ export function formatSkillsForSystemPrompt(skills: readonly Skill[]): string {
     lines.push("  <skill>");
     lines.push(`    <name>${escapeXml(skill.name)}</name>`);
     lines.push(`    <description>${escapeXml(skill.description)}</description>`);
-    lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
+    if (skill.source) lines.push(`    <source>${skill.source}</source>`);
+    lines.push(`    <location>${escapeXml(skillLocation(skill))}</location>`);
     lines.push("  </skill>");
   }
 
@@ -101,6 +104,14 @@ export function formatSkillInvocation(skill: Skill, additionalInstructions?: str
   // Skill names are validated to letters/digits/hyphens and the body is the
   // model's own instruction text, so name/location are interpolated verbatim
   // to keep the rendered block byte-identical to what pi's harness emitted.
-  const skillBlock = `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skillDirName(skill.filePath)}.\n\n${skill.content}\n</skill>`;
+  const skillBlock = `<skill name="${skill.name}" location="${skillLocation(skill)}"${skill.source ? ` source="${skill.source}"` : ""}>\nReferences are relative to ${skillDirName(skill.filePath)}.${skill.source ? " This is a cloud Knowledge MCP path, not a local Vault path; use read_skill_file." : ""}\n\n${skill.content}\n</skill>`;
   return additionalInstructions ? `${skillBlock}\n\n${additionalInstructions}` : skillBlock;
+}
+
+export function skillLocation(skill: Skill): string {
+  return skill.source === "knowledge-mcp" ? `knowledge-mcp://${skill.filePath}` : skill.filePath;
+}
+
+export function cloudSkillDetails(skill: Skill, relativePath = skill.filePath): Record<string, unknown> {
+  return { source: "knowledge-mcp", relativePath, location: `knowledge-mcp://${relativePath}` };
 }

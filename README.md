@@ -18,7 +18,7 @@ Obsidian 中的 AI 聊天插件，Windows 与 Android 共用同一安装包。
 
 ## BRAT 测试版
 
-仓库：`nq980926-source/azhen-agentic-chat-zh`。在 BRAT 中指定测试版本 `0.51.30-cloud-test.2`。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。正式版及 Latest 保持 0.51.29。
+仓库：`nq980926-source/azhen-agentic-chat-zh`。在 BRAT 中指定测试版本 `0.51.30-cloud-test.3`。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。正式版及 Latest 保持 0.51.29。
 
 真实云端 Skill 是否就位须单独核实；Mock 测试不代表生产云端验收通过。若尚未就位，应先由用户明确批准迁移，不自动上传、覆盖或删除任何云端文件。
 
@@ -33,3 +33,5 @@ The plugin supports desktop and mobile. Desktop file safety uses the guard `if (
 **Proxy support.** Plugin-owned HTTP proxy settings use Obsidian desktop's Node networking path when configured. On mobile, leave the plugin proxy fields empty and use the device/VPN/network-level routing instead.
 
 OAuth sign-in uses a localhost callback on desktop and an `obsidian://agentic-chat-mcp-oauth` callback on mobile when the provider supports app redirects. Providers that require localhost redirects still require Obsidian desktop sign-in or bearer/static-header auth.
+
+本测试版按会话复用云端 Skill 轻量索引，新对话重新发现；正文按需校验读取，工具以 `knowledge-mcp://` 明确标注来源。诊断与性能对照见 [test.3 修正报告](docs/releases/0.51.30-cloud-test.3.md)。

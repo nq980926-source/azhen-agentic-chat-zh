@@ -454,7 +454,7 @@ export class AgentService {
   }
 
   /**
-   * Re-read vault-backed runtime resources (plugins, skills, roles, MCP
+   * Re-read cloud Skill index and runtime resources (plugins, roles, MCP
    * servers) so diagnostics and the next turn reflect the current vault.
    */
   async reloadRuntimeResources(): Promise<AgentRuntimeResources> {
@@ -592,6 +592,8 @@ export class AgentService {
     await this.runPrompt(async agent => {
       const resources = this.runtimeResources.current;
       if (resources.skillError || !resources.cloudSkills) throw Error(resources.skillError ?? "云端 Skill 不可用。");
+      const skill = resources.skills.find(s => s.name === name);
+      if (skill) await resources.cloudSkills.refresh(skill);
       const plan = resolveSkillCommand(resources, name, args);
       if (plan.type === "error") throw Error(plan.message);
       await agent.prompt(plan.prompt);
