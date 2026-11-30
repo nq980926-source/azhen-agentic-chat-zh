@@ -16,11 +16,11 @@ Obsidian 中的 AI 聊天插件，Windows 与 Android 共用同一安装包。
 
 升级仅丢弃旧 `knowledgeMode`、`knowledgeModeMigration`、`photos` 设置，不重置有效模型、API、MCP、Memory 等配置；不会自动读取或删除旧照片认证存储。
 
-## BRAT 测试版
+## 正式版安装
 
-仓库：`nq980926-source/azhen-agentic-chat-zh`。在 BRAT 中指定测试版本 `0.51.30-cloud-test.3`。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。正式版及 Latest 保持 0.51.29。
+仓库：`nq980926-source/azhen-agentic-chat-zh`。正式版为 `0.51.30`，可通过 BRAT 安装或更新。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。Latest 为 0.51.30；保留 0.51.29 和本轮测试版供回退。
 
-真实云端 Skill 是否就位须单独核实；Mock 测试不代表生产云端验收通过。若尚未就位，应先由用户明确批准迁移，不自动上传、覆盖或删除任何云端文件。
+本版本已通过用户 Android 实机验收：9 个业务 Skill 的来源、响应速度、云端知识库读写及普通图片功能正常。不会自动上传、覆盖或删除云端文件。
 
 ## 开发验证
 
@@ -34,4 +34,4 @@ The plugin supports desktop and mobile. Desktop file safety uses the guard `if (
 
 OAuth sign-in uses a localhost callback on desktop and an `obsidian://agentic-chat-mcp-oauth` callback on mobile when the provider supports app redirects. Providers that require localhost redirects still require Obsidian desktop sign-in or bearer/static-header auth.
 
-本测试版按会话复用云端 Skill 轻量索引，新对话重新发现；正文按需校验读取，工具以 `knowledge-mcp://` 明确标注来源。诊断与性能对照见 [test.3 修正报告](docs/releases/0.51.30-cloud-test.3.md)。
+本版本按会话复用云端 Skill 轻量索引，新对话重新发现；正文按需校验读取，工具以 `knowledge-mcp://` 明确标注来源。诊断与性能对照见 [test.3 修正报告](docs/releases/0.51.30-cloud-test.3.md)。
