@@ -18,7 +18,7 @@ Obsidian 中的 AI 聊天插件，Windows 与 Android 共用同一安装包。
 
 ## 正式版安装
 
-仓库：`nq980926-source/azhen-agentic-chat-zh`。正式版为 `0.51.30`，可通过 BRAT 安装或更新。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。Latest 为 0.51.30；保留 0.51.29 和本轮测试版供回退。
+仓库：`nq980926-source/azhen-agentic-chat-zh`。正式版为 `0.51.31`，可通过 BRAT 安装或更新。Release 提供 `main.js`、`manifest.json`、`styles.css` 和完整安装 ZIP。Latest 为 0.51.31；保留 0.51.30 和已验收的冷启动测试版供回退。
 
 本版本已通过用户 Android 实机验收：9 个业务 Skill 的来源、响应速度、云端知识库读写及普通图片功能正常。不会自动上传、覆盖或删除云端文件。
 
@@ -36,6 +36,6 @@ OAuth sign-in uses a localhost callback on desktop and an `obsidian://agentic-ch
 
 本版本按会话复用云端 Skill 轻量索引，新对话重新发现；正文按需校验读取，工具以 `knowledge-mcp://` 明确标注来源。诊断与性能对照见 [test.3 修正报告](docs/releases/0.51.30-cloud-test.3.md)。
 
-## Android 冷启动测试版
+## Android 冷启动优化
 
-BRAT 可指定 `0.51.31-startup-test.1`。聊天页恢复不再阻塞工作区布局，保留上次选择的笔记或工作台，活动聊天页后台准备云端资源及会话。正式版和 Latest 仍为 0.51.30。计时、样本条件及限制见 [冷启动专项报告](docs/releases/0.51.31-startup-test.1.md)。
+正式版 `0.51.31` 基于已验收的 `0.51.31-startup-test.1` 发布。聊天页恢复不再阻塞工作区布局，保留上次选择的笔记或工作台，活动聊天页后台准备云端资源及会话。冷启动、保持选中页面、启动后立即新建对话与发送、历史聊天显示及打开均已通过用户 Android 实机验收。计时、样本条件及限制见 [冷启动专项报告](docs/releases/0.51.31-startup-test.1.md)。
