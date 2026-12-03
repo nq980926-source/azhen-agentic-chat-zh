@@ -1,5 +1,6 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { App } from "obsidian";
+import { t } from "../i18n";
 import { isMcpToolName,mcpServerIdFromToolName } from "../mcp/tools";
 import type { AgenticChatSettings } from "../settings";
 import {
@@ -32,6 +33,10 @@ export interface ToolApprovalRequest {
   /** Optional tab/session label for background approvals (shown in modal title). */
   sessionLabel?: string;
   allowRemember?: boolean;
+  /** Extra human-readable explanation shown under the tool description. */
+  description?: string;
+  /** Present the Allow button as "allow and remember", hiding the remember toggle. */
+  rememberOnAllow?: boolean;
 }
 
 export type ToolGateDecision = { block: true; reason: string; terminate?: boolean } | undefined;
@@ -287,8 +292,17 @@ export class AgentToolCallController {
       await this.auditApproval({ decision: "denied", toolCallId, toolName, label, args, reason: denial });
       return { block: true, reason: denial };
     }
+    // Persistent skill primitives (create/load/unload_skill) stay one-shot: a
+    // single fatigued "allow and remember" would disarm the prompt-injection
+    // gate forever. Every other tool follows the user's chosen behavior —
+    // first prompt explains the tool, Allow means "allow and remember".
+    const isSkillImplantTool =
+      toolName === "create_skill" || toolName === "load_skill" || toolName === "unload_skill";
+    const rememberBehavior = isSkillImplantTool || explicitLocalConsent
+      ? { allowRemember: false }
+      : { rememberOnAllow: true };
     const choice = await this.confirmWithAudit(
-      { toolName, label, args, ...(explicitLocalConsent ? { allowRemember: false } : {}) },
+      { toolName, label, args, ...rememberBehavior },
       toolCallId,
       "The user declined this action.",
       signal,
@@ -331,8 +345,21 @@ export class AgentToolCallController {
     const label = this.labelForTool(toolName);
     const knowledge = isKnowledgeTool(settings, toolName);
     const remote = toolName.split("__").slice(2).join("__");
-    if (knowledge && !KNOWLEDGE_READ_TOOLS.has(remote) && policy !== "deny") {
-      const choice = await this.confirmWithAudit({ toolName, label: "明确授权本次云端文件变更（可能包含 Skill、批量变更或目录移动；仅在你要求此变更时允许）", args, allowRemember: false }, toolCallId, "未获得本次云端变更的明确授权。", signal);
+    const isCloudWrite = knowledge && !KNOWLEDGE_READ_TOOLS.has(remote);
+    if (isCloudWrite && policy !== "deny") {
+      // Cloud writes require an explicit first authorization, but the user may
+      // choose to remember it. Once the per-tool override says "allow", run
+      // without asking — reversible in Settings → MCP → Tool approvals.
+      if (perTool === "allow") {
+        await this.auditApproval({ decision: "auto-approved", toolCallId, toolName, label, args });
+        return undefined;
+      }
+      const choice = await this.confirmWithAudit(
+        { toolName, label: t("approval.cloudWriteTitle"), description: t("approval.cloudWriteDesc"), args, rememberOnAllow: true },
+        toolCallId,
+        "未获得本次云端变更的明确授权。",
+        signal,
+      );
       return this.decisionForChoice(choice, "未获得本次云端变更的明确授权。");
     }
     if (policy === "allow") {
@@ -345,7 +372,7 @@ export class AgentToolCallController {
       return { block: true, reason };
     }
     const choice = await this.confirmWithAudit(
-      { toolName, label, args },
+      { toolName, label, args, rememberOnAllow: true },
       toolCallId,
       "The user declined this MCP tool call.",
       signal,

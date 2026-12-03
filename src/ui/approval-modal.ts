@@ -66,7 +66,7 @@ export class ApprovalModal extends Modal {
     contentEl.addClass("agentic-chat-approval");
 
     contentEl.createEl("p", {
-      text: toolApprovalDescription(this.request.toolName),
+      text: this.request.description ?? toolApprovalDescription(this.request.toolName),
     });
     const previewEl = contentEl.createDiv({ cls: "agentic-chat-approval-preview" });
     if (this.isCreateSkillRequest()) {
@@ -89,7 +89,14 @@ export class ApprovalModal extends Modal {
       this.request.toolName === "create_skill" ||
       this.request.toolName === "load_skill" ||
       this.request.toolName === "unload_skill";
-    if (isPersistentSkillTool || this.request.allowRemember === false) {
+    if (this.request.rememberOnAllow) {
+      // Cloud writes: Allow means "allow and remember", Deny stays a one-off so
+      // a mistaken click doesn't silently disable the tool forever.
+      contentEl.createEl("p", {
+        cls: "agentic-chat-approval-note",
+        text: t("approval.autoAllowHint"),
+      });
+    } else if (isPersistentSkillTool || this.request.allowRemember === false) {
       contentEl.createEl("p", {
         cls: "agentic-chat-approval-note",
         text: t("approval.cannotRemember"),
@@ -152,9 +159,9 @@ export class ApprovalModal extends Modal {
       })
       .addButton((button) =>
         button
-          .setButtonText(t("common.allow"))
+          .setButtonText(this.request.rememberOnAllow ? t("approval.allowAndRemember") : t("common.allow"))
           .setCta()
-          .onClick(() => this.decide({ approved: true, remember })),
+          .onClick(() => this.decide({ approved: true, remember: this.request.rememberOnAllow ? true : remember })),
       );
 
     // Enter accepts (Escape already dismisses via the default modal handler).
@@ -167,7 +174,7 @@ export class ApprovalModal extends Modal {
         // Enter must confirm the in-progress deny, not approve the call.
         this.decide({ approved: false, remember, reason: reasonInput.value.trim() || undefined });
       } else {
-        this.decide({ approved: true, remember });
+        this.decide({ approved: true, remember: this.request.rememberOnAllow ? true : remember });
       }
       return false;
     });

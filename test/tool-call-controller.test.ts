@@ -87,6 +87,18 @@ function fakeApp(): { app: App; vault: FakeVault } {
 }
 
 describe("AgentToolCallController", () => {
+  it("keeps skill-implant tools one-shot (no remember)", async () => {
+    const skillTool = { name: "load_skill", label: "Load skill" } as AgentTool;
+    const { controller, requests } = makeController({
+      settings: { mode: "safe", approval: { mutating: "ask", perTool: {}, workingDirs: [] } },
+      tools: [skillTool],
+    });
+    await controller.beforeToolCall({ toolCall: { id: "call-skill", name: "load_skill" }, args: { path: "Notes/a.md" } });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].rememberOnAllow).toBeUndefined();
+    expect(requests[0].allowRemember).toBe(false);
+  });
+
   it("passes the turn abort signal to the approval prompt", async () => {
     const abort = new AbortController();
     let receivedSignal: AbortSignal | undefined;
@@ -161,7 +173,7 @@ describe("AgentToolCallController", () => {
     });
 
     expect(decision).toEqual({ block: true, reason: "The user declined this action." });
-    expect(requests).toEqual([{ toolName: "load_skill", label: "Write file", args: { path: "Notes/a.md", content: "hi" } }]);
+    expect(requests).toEqual([{ toolName: "load_skill", label: "Write file", args: { path: "Notes/a.md", content: "hi" }, allowRemember: false }]);
     expect(controller.canUndo()).toBe(false);
   });
 
@@ -234,7 +246,7 @@ describe("AgentToolCallController", () => {
     });
 
     expect(decision).toEqual({ block: true, reason: "The user declined this MCP tool call." });
-    expect(requests).toEqual([{ toolName: tool.name, label: tool.label, args }]);
+    expect(requests).toEqual([{ toolName: tool.name, label: tool.label, args, rememberOnAllow: true }]);
   });
 
 
